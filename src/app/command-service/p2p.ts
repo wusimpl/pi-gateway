@@ -3,6 +3,7 @@ import type { PersistedP2PRoutingConfig } from "../../storage/p2p-settings.js";
 import type { UserIdentity } from "../../types.js";
 import { isSuperAdminOpenId } from "../access-control.js";
 import type { BridgeCommand } from "../commands.js";
+import type { CommandOptionSelector } from "./types.js";
 import { dedupeToolNames } from "./helpers.js";
 import { parseP2PArgs } from "./parsers.js";
 import {
@@ -17,6 +18,7 @@ type CommandReplySender = (
 ) => Promise<void>;
 
 interface P2PCommandHandlerDeps {
+  selectCommandOption?: CommandOptionSelector;
   readEffectiveP2PRoutingConfig(): Promise<PersistedP2PRoutingConfig>;
   writeEffectiveP2PRoutingConfig(config: PersistedP2PRoutingConfig): Promise<void>;
   sendTextReply: CommandReplySender;
@@ -47,6 +49,23 @@ export function createP2PCommandHandler(deps: P2PCommandHandlerDeps) {
 
     const settings = await deps.readEffectiveP2PRoutingConfig();
     if (parsed.kind === "show") {
+      if (deps.selectCommandOption) {
+        const selection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "p2p",
+          title: "私聊访问策略",
+          question: `当前策略：${settings.FEISHU_P2P_CHAT_POLICY}`,
+          placeholder: "选择策略",
+          options: [
+            { label: "允许所有人", value: "policy all" },
+            { label: "仅白名单", value: "policy whitelist" },
+          ],
+        });
+        if (selection.status !== "answered" || !selection.selected) return;
+        await handleP2PCommand(identity, { name: "p2p", args: selection.selected }, conversationTarget);
+        return;
+      }
       await deps.sendCommandReply(identity, conversationTarget, formatP2PSettingsReply(settings));
       return;
     }

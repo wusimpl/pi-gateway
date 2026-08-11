@@ -11,7 +11,7 @@ import {
   parseSettingsArgs,
   parseSttProviderArgs,
 } from "./parsers.js";
-import type { CommandReplySender, TargetStateAccess } from "./types.js";
+import type { CommandOptionSelector, CommandReplySender, TargetStateAccess } from "./types.js";
 
 interface SettingsCommandHandlersDeps extends TargetStateAccess {
   doubaoApiKey: string;
@@ -22,7 +22,10 @@ interface SettingsCommandHandlersDeps extends TargetStateAccess {
     | "setStreamingEnabled"
     | "enableProcessingReaction"
     | "disableProcessingReaction"
+    | "getAudioTranscribeProvider"
+    | "getProcessingReactionType"
   >;
+  selectCommandOption?: CommandOptionSelector;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
 }
@@ -49,7 +52,55 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       lastActiveAt: new Date().toISOString(),
     } satisfies UserState;
 
+    if (parsed.kind === "select-think") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "当前环境不支持这个命令。");
+        return;
+      }
+      const currentThinkingLevel = userState.thinkingLevel ?? getCurrentThinkingLevel(sessionState.piSession) ?? "off";
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "settings",
+        permissionArgs: "think high",
+        title: "推理强度",
+        question: `当前推理强度：${currentThinkingLevel}\n请选择推理强度。`,
+        placeholder: "选择推理强度",
+        options: ["off", "minimal", "low", "medium", "high", "xhigh", "max"].map((level) => ({
+          label: level,
+          value: `think ${level}`,
+        })),
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleSettingsCommand(identity, { name: "settings", args: selection.selected }, conversationTarget);
+      return;
+    }
+
     if (parsed.kind === "show") {
+      if (deps.selectCommandOption) {
+        const currentThinkingLevel = userState.thinkingLevel ?? getCurrentThinkingLevel(sessionState.piSession);
+        const currentStreamingEnabled = userState.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false;
+        const selection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "settings",
+          permissionArgs: "think high",
+          title: "当前会话设置",
+          question: `推理强度：${currentThinkingLevel}\n流式回复：${currentStreamingEnabled ? "on" : "off"}\n请选择要修改的设置。`,
+          placeholder: "选择设置",
+          options: [
+            ...(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const).map((level) => ({
+              label: `推理强度：${level}`,
+              value: `think ${level}`,
+            })),
+            { label: "流式回复：开启", value: "stream on" },
+            { label: "流式回复：关闭", value: "stream off" },
+          ],
+        });
+        if (selection.status !== "answered" || !selection.selected) return;
+        await handleSettingsCommand(identity, { name: "settings", args: selection.selected }, conversationTarget);
+        return;
+      }
       const reply = handleBridgeCommand(command, {
         openId,
         currentModel: getCurrentModelLabel(sessionState.piSession),
@@ -102,6 +153,25 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       return;
     }
 
+    if (!command.args.trim() && deps.selectCommandOption) {
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "stt",
+        title: "语音转写方式",
+        question: `当前 provider：${deps.runtimeConfig.getAudioTranscribeProvider()}`,
+        placeholder: "选择 provider",
+        options: [
+          { label: "Whisper", value: "provider whisper" },
+          { label: "SenseVoice", value: "provider sensevoice" },
+          { label: "豆包", value: "provider doubao" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleSttCommand(identity, { name: "stt", args: selection.selected }, conversationTarget);
+      return;
+    }
+
     const parsed = parseSttProviderArgs(command.args);
     if (parsed.error) {
       await deps.sendTextReply(identity, conversationTarget, parsed.error);
@@ -136,6 +206,24 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       return;
     }
 
+    if (!command.args.trim() && deps.selectCommandOption) {
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "stream",
+        title: "默认流式回复",
+        question: `当前状态：${deps.runtimeConfig.getStreamingEnabled() ? "开启" : "关闭"}`,
+        placeholder: "选择状态",
+        options: [
+          { label: "开启", value: "on" },
+          { label: "关闭", value: "off" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleStreamCommand(identity, { name: "stream", args: selection.selected }, conversationTarget);
+      return;
+    }
+
     const parsed = parseOnOffArgs(command.args, "stream");
     if (parsed.error) {
       await deps.sendTextReply(identity, conversationTarget, parsed.error);
@@ -159,6 +247,24 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
   ): Promise<void> {
     if (!deps.runtimeConfig) {
       await deps.sendTextReply(identity, conversationTarget, "当前环境不支持这个命令。");
+      return;
+    }
+
+    if (!command.args.trim() && deps.selectCommandOption) {
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "reaction",
+        title: "处理中 reaction",
+        question: `当前状态：${deps.runtimeConfig.getProcessingReactionType() ? "开启" : "关闭"}`,
+        placeholder: "选择状态",
+        options: [
+          { label: "开启", value: "on" },
+          { label: "关闭", value: "off" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleReactionCommand(identity, { name: "reaction", args: selection.selected }, conversationTarget);
       return;
     }
 

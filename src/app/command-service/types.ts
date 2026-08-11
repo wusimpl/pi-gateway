@@ -1,6 +1,7 @@
 import type { ConversationTarget } from "../../conversation.js";
 import type { AvailableModelInfo } from "../../pi/models.js";
 import type { UserIdentity, UserState, ThinkingLevel } from "../../types.js";
+import type { BridgeCommandName } from "../commands.js";
 
 export type CommandReplySender = (
   identity: UserIdentity,
@@ -11,6 +12,23 @@ export type CommandReplySender = (
 export type MemoryModelSelectionResult =
   | { status: "answered"; selected: string }
   | { status: "cancelled" | "timeout" | "aborted" };
+
+export type CommandSelectionResult =
+  | { status: "answered"; selected?: string; selectedValues?: string[] }
+  | { status: "cancelled" | "timeout" | "aborted" };
+
+export type CommandOptionSelector = (input: {
+  identity: UserIdentity;
+  conversationTarget?: ConversationTarget;
+  commandName: BridgeCommandName;
+  permissionArgs?: string;
+  title: string;
+  question: string;
+  placeholder?: string;
+  options: Array<{ label: string; value: string; description?: string }>;
+  multiple?: boolean;
+  selectedValues?: string[];
+}) => Promise<CommandSelectionResult>;
 
 export interface CommandPiSession {
   sessionFile?: string;

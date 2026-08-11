@@ -24,6 +24,7 @@ import {
   parseOnOffArgs,
 } from "./parsers.js";
 import type {
+  CommandOptionSelector,
   CommandReplySender,
   MemoryModelSelectionResult,
   TargetStateAccess,
@@ -39,6 +40,7 @@ interface ModelCommandHandlersDeps extends TargetStateAccess {
     models: AvailableModelInfo[];
     currentModel?: { provider: string; id: string };
   }) => Promise<MemoryModelSelectionResult>;
+  selectCommandOption?: CommandOptionSelector;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
 }
@@ -61,6 +63,39 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
       const sessionState = await deps.getActiveSession(identity, conversationTarget);
       const userState = await deps.readTargetState(identity, conversationTarget);
       const availableModels = await deps.listAvailableModels();
+      if (!argText && deps.selectCommandOption && availableModels.length > 0) {
+        const slotSelection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "model",
+          permissionArgs: "heavy 1",
+          title: "切换模型",
+          question: `当前模型：${getCurrentModelLabel(sessionState.piSession) ?? "未知"}\n请选择要配置的模型槽位。`,
+          placeholder: "选择模型槽位",
+          options: [
+            { label: "主模型（heavy）", value: "heavy" },
+            { label: "轻量模型（light）", value: "light" },
+            { label: "路由模型（router）", value: "router" },
+          ],
+        });
+        if (slotSelection.status !== "answered" || !slotSelection.selected) return;
+        const modelSelection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "model",
+          permissionArgs: `${slotSelection.selected} 1`,
+          title: `选择${formatSlotSelectionLabel(slotSelection.selected)}模型`,
+          question: "请选择当前环境可用的模型。",
+          placeholder: "选择模型",
+          options: availableModels.map((model) => ({ label: model.label, value: `${model.provider}/${model.id}` })),
+        });
+        if (modelSelection.status !== "answered" || !modelSelection.selected) return;
+        await handleModelCommand(identity, {
+          name: "model",
+          args: `${slotSelection.selected} ${modelSelection.selected}`,
+        }, conversationTarget);
+        return;
+      }
       const reply = handleBridgeCommand(command, {
         openId,
         currentModel: getCurrentModelLabel(sessionState.piSession),
@@ -207,6 +242,24 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
     if (!argText || argText.toLowerCase() === "status") {
       const sessionState = await deps.getActiveSession(identity, conversationTarget);
       const userState = await deps.readTargetState(identity, conversationTarget);
+      if (!argText && deps.selectCommandOption) {
+        const selection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "route",
+          permissionArgs: "on",
+          title: "模型路由",
+          question: `当前状态：${getModelRoutingConfig(userState).enabled ? "开启" : "关闭"}`,
+          placeholder: "选择路由状态",
+          options: [
+            { label: "开启", value: "on" },
+            { label: "关闭", value: "off" },
+          ],
+        });
+        if (selection.status !== "answered" || !selection.selected) return;
+        await handleRouteCommand(identity, { name: "route", args: selection.selected }, conversationTarget);
+        return;
+      }
       const reply = handleBridgeCommand(command, {
         openId,
         currentModel: getCurrentModelLabel(sessionState.piSession),
@@ -252,4 +305,10 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
     handleModelCommand,
     handleRouteCommand,
   };
+}
+
+function formatSlotSelectionLabel(slot: string): string {
+  if (slot === "router") return "路由";
+  if (slot === "light") return "轻量";
+  return "主";
 }

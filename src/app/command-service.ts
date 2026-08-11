@@ -1,6 +1,6 @@
 import type { Config } from "../config.js";
 import type { ConversationTarget } from "../conversation.js";
-import { getConversationTargetKey } from "../conversation.js";
+import { createP2PConversationTarget, getConversationTargetKey } from "../conversation.js";
 import { formatError } from "../feishu/format.js";
 import type { FeishuMessenger } from "../feishu/send.js";
 import type { MemoryService } from "../pi/memory.js";
@@ -15,7 +15,7 @@ import type { P2PSettingsStore, PersistedP2PRoutingConfig } from "../storage/p2p
 import type { UserStateStore } from "../storage/users.js";
 import type { UserIdentity, UserState } from "../types.js";
 import type { BridgeCommand } from "./commands.js";
-import type { GroupOwnerResolver } from "./command-permissions.js";
+import { canRunBridgeCommand, type GroupOwnerResolver } from "./command-permissions.js";
 import { logger } from "./logger.js";
 import type { RestartService } from "./restart.js";
 import type { RuntimeStateStore } from "./state.js";
@@ -36,7 +36,7 @@ import { createToolsCommandHandlers } from "./command-service/tools.js";
 import { createAdminCommandHandler } from "./command-service/admin.js";
 import type { AdminSettingsStore } from "../storage/admin-settings.js";
 import type { AdminResolver } from "./command-permissions.js";
-import type { MemoryModelSelectionResult } from "./command-service/types.js";
+import type { CommandOptionSelector, MemoryModelSelectionResult } from "./command-service/types.js";
 
 export interface CommandService {
   handleBridgeCommand(
@@ -106,6 +106,7 @@ interface CommandServiceDeps {
     models: AvailableModelInfo[];
     currentModel?: { provider: string; id: string };
   }) => Promise<MemoryModelSelectionResult>;
+  selectCommandOption?: CommandOptionSelector;
   runtimeConfig?: Pick<
     RuntimeConfigStore,
     | "getAudioTranscribeProvider"
@@ -128,6 +129,7 @@ interface CommandServiceDeps {
     | "setGroupMessageKeywords"
     | "getGroupUnmatchedMessagePolicy"
     | "setGroupUnmatchedMessagePolicy"
+    | "getProcessingReactionType"
     | "enableProcessingReaction"
     | "disableProcessingReaction"
   >;
@@ -247,6 +249,49 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     return deps.runtimeState.isLocked(getConversationTargetKey(conversationTarget, identity.openId));
   }
 
+  async function selectCommandOption(
+    input: Parameters<CommandOptionSelector>[0],
+  ) {
+    const { identity, conversationTarget, commandName, permissionArgs, ...selectorInput } = input;
+    if (!deps.selectCommandOption) {
+      return { status: "aborted" as const };
+    }
+    const permissionCommand = { name: commandName, args: permissionArgs ?? "" };
+    const resolvedTarget = conversationTarget ?? createP2PConversationTarget(identity.openId)!;
+    if (!await canRunBridgeCommand(
+      identity,
+      permissionCommand,
+      resolvedTarget,
+      deps.groupOwnerResolver,
+      createAdminResolver(),
+    )) {
+      await commandListHandlers.handleUnauthorizedBridgeCommand(identity, permissionCommand, conversationTarget);
+      return { status: "aborted" as const };
+    }
+    const selection = await deps.selectCommandOption({
+      identity,
+      conversationTarget,
+      commandName,
+      permissionArgs,
+      ...selectorInput,
+    });
+    if (selection.status !== "answered") {
+      return selection;
+    }
+    const args = permissionArgs ?? selection.selected ?? "";
+    if (!await canRunBridgeCommand(
+      identity,
+      { name: commandName, args },
+      resolvedTarget,
+      deps.groupOwnerResolver,
+      createAdminResolver(),
+    )) {
+      await commandListHandlers.handleUnauthorizedBridgeCommand(identity, { name: commandName, args }, conversationTarget);
+      return { status: "aborted" as const };
+    }
+    return selection;
+  }
+
   function getCronScope(identity: UserIdentity, conversationTarget?: ConversationTarget): CronScopeSelector {
     return createCronScopeSelector(identity.openId, conversationTarget);
   }
@@ -348,6 +393,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
   }
 
   const handleP2PCommand = createP2PCommandHandler({
+    selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     readEffectiveP2PRoutingConfig,
     writeEffectiveP2PRoutingConfig,
     sendTextReply,
@@ -355,6 +401,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
   });
 
   const handleGroupCommand = createGroupCommandHandler({
+    selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     isRuntimeConfigAvailable: () => Boolean(deps.runtimeConfig),
     readEffectiveGlobalGroupRoutingConfig,
     writeEffectiveGlobalGroupRoutingConfig,
@@ -395,6 +442,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     isConversationLocked,
     memorySettingsStore: deps.memorySettingsStore,
     selectMemoryModel: deps.selectMemoryModel,
+    selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     sendTextReply,
     sendCommandReply,
   });
@@ -416,6 +464,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     ensureTargetState,
     doubaoApiKey: deps.config.FEISHU_AUDIO_TRANSCRIBE_DOUBAO_API_KEY,
     runtimeConfig: deps.runtimeConfig,
+    selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     sendTextReply,
     sendCommandReply,
   });
@@ -425,6 +474,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     readTargetState,
     writeTargetState,
     ensureTargetState,
+    selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     sendTextReply,
     sendCommandReply,
   });

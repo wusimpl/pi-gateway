@@ -13,6 +13,7 @@ export interface FeishuChoiceResult {
   status: FeishuChoiceStatus;
   request_id: string;
   selected?: string;
+  selected_values?: string[];
   label?: string;
 }
 
@@ -117,6 +118,22 @@ export function createFeishuChoiceInteractionStore(): FeishuChoiceInteractionSto
       return buildFeishuChoiceActionToast("success", "已取消。");
     }
 
+    if (action.optionValues?.length) {
+      const optionMap = new Map(choice.options.map((item) => [item.value, item]));
+      const selectedOptions = action.optionValues.map((value) => optionMap.get(value));
+      if (selectedOptions.some((option) => !option)) {
+        return buildFeishuChoiceActionToast("warning", "选择中包含无效选项。");
+      }
+      const labels = selectedOptions.map((option) => option!.label);
+      settle(action.requestId, {
+        status: "answered",
+        request_id: action.requestId,
+        selected_values: [...action.optionValues],
+        label: labels.join(", "),
+      });
+      return buildFeishuChoiceActionToast("success", `已选择 ${labels.length} 项。`);
+    }
+
     const option = choice.options.find((item) => item.value === action.optionValue);
     if (!option) {
       return buildFeishuChoiceActionToast("warning", "这个选项无效。");
@@ -143,6 +160,7 @@ export function createFeishuChoiceInteractionStore(): FeishuChoiceInteractionSto
       openId: choice.openId,
       status: result.status,
       selected: result.selected,
+      selectedValues: result.selected_values,
     });
     choice.resolve(result);
     return true;

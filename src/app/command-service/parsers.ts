@@ -247,12 +247,17 @@ export function parseSettingsArgs(
   args: string,
 ):
   | { kind: "show"; error?: undefined }
+  | { kind: "select-think"; error?: undefined }
   | { kind: "think"; level: ThinkingLevel; error?: undefined }
   | { kind: "stream"; enabled: boolean; error?: undefined }
   | { kind?: undefined; error: string } {
   const trimmed = args.trim();
   if (!trimmed) {
     return { kind: "show" };
+  }
+
+  if (trimmed.toLowerCase() === "think") {
+    return { kind: "select-think" };
   }
 
   const thinkMatched = trimmed.match(/^think\s+(off|minimal|low|medium|high|xhigh|max)$/i);

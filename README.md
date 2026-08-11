@@ -350,6 +350,8 @@ http://127.0.0.1:8787/admin/
 
 所有网关命令都以 `/` 开头。发送 `/commands` 可以查看当前会话中你有权限使用的命令。
 
+在飞书会话中，直接发送 `/model`、`/route`、`/settings`、`/tools`、`/toolcalls`、`/skill-folder`、`/stt`、`/stream`、`/reaction`、`/group` 或 `/p2p`，会打开对应的下拉选择卡片；原有带参数写法继续兼容。`/sessions` 保持原有文本列表与 `/resume` 操作方式。
+
 ### 会话
 
 | 命令 | 说明 |
@@ -418,9 +420,12 @@ http://127.0.0.1:8787/admin/
 
 | 命令 | 说明 |
 | --- | --- |
-| `/stt provider whisper|sensevoice|doubao` | 切换语音转写方式；仅 super admin 私聊可用 |
-| `/stream on|off` | 设置全局默认流式回复；仅 super admin 私聊可用 |
-| `/reaction on|off` | 开关处理中 reaction；仅 super admin 私聊可用 |
+| `/stt` | 用下拉框切换语音转写方式；仅 super admin 私聊可用 |
+| `/stt provider whisper|sensevoice|doubao` | 直接切换语音转写方式；仅 super admin 私聊可用 |
+| `/stream` | 用下拉框设置全局默认流式回复；仅 super admin 私聊可用 |
+| `/stream on|off` | 直接设置全局默认流式回复；仅 super admin 私聊可用 |
+| `/reaction` | 用下拉框开关处理中 reaction；仅 super admin 私聊可用 |
+| `/reaction on|off` | 直接开关处理中 reaction；仅 super admin 私聊可用 |
 
 ### 私聊访问控制
 

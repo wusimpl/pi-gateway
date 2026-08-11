@@ -87,6 +87,7 @@ const mocks = vi.hoisted(() => {
     createMemorySettingsStore: vi.fn(() => "memory-settings-store"),
     createMemoryService: vi.fn(() => "memory-service"),
     createFeishuMemoryModelSelector: vi.fn(() => ({ select: vi.fn() })),
+    createFeishuCommandSelector: vi.fn(() => ({ select: vi.fn() })),
     createSkillStatsExtension: vi.fn(() => "skill-stats-extension-factory"),
     createSessionService: vi.fn(() => ({
       disposeAllSessions: vi.fn(),
@@ -242,6 +243,10 @@ vi.mock("../src/pi/memory.js", () => ({
 
 vi.mock("../src/feishu/model-selector.js", () => ({
   createFeishuMemoryModelSelector: mocks.createFeishuMemoryModelSelector,
+}));
+
+vi.mock("../src/feishu/command-selector.js", () => ({
+  createFeishuCommandSelector: mocks.createFeishuCommandSelector,
 }));
 
 vi.mock("../src/pi/extensions/skill-stats.js", () => ({

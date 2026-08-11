@@ -5,6 +5,7 @@ import {
 } from "@mariozechner/pi-coding-agent";
 
 export interface WebSearchOptions {
+  apiKey?: string;
   baseUrl?: string;
   fetch?: typeof fetch;
 }
@@ -20,31 +21,71 @@ interface WebSearchParams {
   domainFilter?: string[];
 }
 
-interface SearXNGResult {
-  url: string;
+interface TavilyResult {
   title: string;
+  url: string;
   content: string;
-  publishedDate: string | null;
-  engine: string;
-  category: string;
   score: number;
-  engines: string[];
+  raw_content: string | null;
+  favicon?: string;
+  images?: Array<{ url: string; description?: string }>;
+  id?: string;
 }
 
-interface SearXNGResponse {
+interface TavilyResponse {
   query: string;
-  results: SearXNGResult[];
-  answers: unknown[];
-  corrections: unknown[];
-  infoboxes: unknown[];
-  suggestions: string[];
-  unresponsive_engines: Array<[string, string]>;
+  answer?: string;
+  images?: Array<{ url: string; description?: string }>;
+  results: TavilyResult[];
+  response_time?: string;
+  usage?: { credits?: number };
+  request_id?: string;
 }
 
-const DEFAULT_BASE_URL = "https://sx.hkun.top";
+interface TavilyErrorResponse {
+  detail?: { error?: string } | string;
+}
+
+const DEFAULT_BASE_URL = "https://api.tavily.com";
 const DEFAULT_LIMIT = 10;
 const MAX_LIMIT = 20;
 const MIN_LIMIT = 1;
+
+// ISO 3166-1 alpha-2 代码 → Tavily country 枚举（英文国家名）
+const COUNTRY_MAP: Record<string, string> = {
+  cn: "china",
+  us: "united states",
+  uk: "united kingdom",
+  gb: "united kingdom",
+  jp: "japan",
+  kr: "south korea",
+  de: "germany",
+  fr: "france",
+  it: "italy",
+  es: "spain",
+  ru: "russia",
+  in: "india",
+  br: "brazil",
+  ca: "canada",
+  au: "australia",
+  sg: "singapore",
+  hk: "hong kong",
+  tw: "taiwan",
+  nl: "netherlands",
+  se: "sweden",
+  ch: "switzerland",
+  ie: "ireland",
+  nz: "new zealand",
+  th: "thailand",
+  vn: "vietnam",
+  my: "malaysia",
+  ph: "philippines",
+  id: "indonesia",
+  mx: "mexico",
+  tr: "turkey",
+  il: "israel",
+  ae: "united arab emirates",
+};
 
 function toToolResult(details: unknown) {
   return {
@@ -93,49 +134,23 @@ function sanitizeDomainFilter(value: unknown): string[] {
   return result;
 }
 
-function formatSearchResults(
-  query: string,
-  results: SearXNGResult[],
-  answers: unknown[],
-): string {
-  const lines: string[] = [];
+function mapCountry(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const code = value.trim().toLowerCase();
+  if (!code) return undefined;
+  // 已经是英文国家名（如 "china"）则直接透传
+  if (/^[a-z ]+$/.test(code) && code.length > 2) return code;
+  return COUNTRY_MAP[code];
+}
 
-  // 优先展示 answers（SearXNG 的即时回答）
-  if (answers.length > 0) {
-    const answerTexts = answers
-      .filter((a): a is string => typeof a === "string")
-      .map((a) => a.trim())
-      .filter(Boolean);
-    if (answerTexts.length > 0) {
-      lines.push("📌 即时回答：", answerTexts.join("\n"), "");
-    }
-  }
-
-  if (results.length === 0) {
-    lines.push(`搜索：${query}`, "没有找到结果。");
-    return lines.join("\n");
-  }
-
-  lines.push(`搜索：${query}`, `找到 ${results.length} 条结果：`, "");
-
-  for (let i = 0; i < results.length; i++) {
-    const result = results[i];
-    lines.push(`${i + 1}. ${result.title}`);
-    lines.push(`   URL：${result.url}`);
-    if (result.content) {
-      lines.push(`   摘要：${result.content}`);
-    }
-    if (result.publishedDate) {
-      lines.push(`   日期：${result.publishedDate}`);
-    }
-    lines.push(`   来源：${result.engine}`);
-    lines.push("");
-  }
-
-  return lines.join("\n");
+function isValidDate(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.trim();
+  return /^\d{4}-\d{2}-\d{2}$/.test(trimmed) ? trimmed : undefined;
 }
 
 export function createWebSearchExtension(options: WebSearchOptions = {}): ExtensionFactory {
+  const apiKey = options.apiKey?.trim() || "";
   const baseUrl = normalizeBaseUrl(options.baseUrl ?? DEFAULT_BASE_URL);
   const requestFetch = options.fetch ?? fetch;
 
@@ -143,20 +158,20 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
     name: "web_search",
     label: "网页搜索",
     description:
-      "通过 SearXNG 元搜索引擎搜索公开网页结果，返回标题、URL 和摘要。支持按语言、时间和站点过滤。",
+      "通过 Tavily Search API 搜索公开网页结果，返回标题、URL 和摘要。支持按时间、地区和站点过滤。",
     promptSnippet:
       "web_search: 搜索公开网页结果，只返回标题、摘要和 URL，不读取网页全文。按语言、地区、时间和站点过滤。",
     promptGuidelines: [
-      "web_search 是默认主搜索工具，通过 SearXNG 元搜索引擎聚合多个搜索引擎的结果。",
+      "web_search 是默认主搜索工具，底层由 Tavily Search API 提供。",
       "调用 web_search 时，提取 2-5 个核心关键词作为 query，而不是直接扔一段完整句子。",
-      "需要按时间过滤时传 freshness（day/week/month/year）；需要限定域名时传 domainFilter。",
+      "需要按时间过滤时传 freshness（day/week/month/year，会自动切到新闻源）；需要限定域名时传 domainFilter。",
       "只返回摘要不返回全文。需要抓取全文时，对感兴趣的 URL 使用 webclaw。",
     ],
     parameters: Type.Object({
       query: Type.String({ description: "搜索关键词。" }),
       limit: Type.Optional(Type.Number({ description: "返回结果数，1-20，默认 10。" })),
-      language: Type.Optional(Type.String({ description: "语言代码，例如 zh-CN、en-US。" })),
-      country: Type.Optional(Type.String({ description: "地区代码，例如 cn、us。SearXNG 暂不完全支持此参数。" })),
+      language: Type.Optional(Type.String({ description: "语言代码，例如 zh-CN、en-US。Tavily 暂不支持，忽略。" })),
+      country: Type.Optional(Type.String({ description: "地区代码，例如 cn、us（仅 general 搜索生效）。" })),
       freshness: Type.Optional(
         Type.Union([
           Type.Literal("day"),
@@ -165,8 +180,8 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
           Type.Literal("year"),
         ]),
       ),
-      dateAfter: Type.Optional(Type.String({ description: "起始日期，格式 YYYY-MM-DD。SearXNG 暂不完全支持。" })),
-      dateBefore: Type.Optional(Type.String({ description: "结束日期，格式 YYYY-MM-DD。SearXNG 暂不完全支持。" })),
+      dateAfter: Type.Optional(Type.String({ description: "起始日期，格式 YYYY-MM-DD。" })),
+      dateBefore: Type.Optional(Type.String({ description: "结束日期，格式 YYYY-MM-DD。" })),
       domainFilter: Type.Optional(Type.Array(Type.String(), { description: "限定域名列表。" })),
     }),
     prepareArguments: normalizeArgs as any,
@@ -175,33 +190,60 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
       if (!query) {
         throw new Error("query 不能为空");
       }
+      if (!apiKey) {
+        throw new Error("网页搜索未配置 TAVILY_API_KEY");
+      }
 
       const limit = clampLimit(params.limit, DEFAULT_LIMIT);
-      const language = params.language?.trim() || undefined;
       const freshness = params.freshness ?? undefined;
+      const dateAfter = isValidDate(params.dateAfter);
+      const dateBefore = isValidDate(params.dateBefore);
+      const country = mapCountry(params.country);
       const domainFilter = sanitizeDomainFilter(params.domainFilter);
 
-      const searchParams = new URLSearchParams();
-      searchParams.set("format", "json");
-      searchParams.set("q", query);
-      if (language) searchParams.set("language", language);
-      if (freshness) searchParams.set("time_range", freshness);
-      searchParams.set("safesearch", "1");
+      // Tavily 的 time_range 只对新闻搜索生效；传了 freshness 时切到 news topic
+      const topic = freshness ? "news" : "general";
 
-      const url = `${baseUrl}/search?${searchParams.toString()}`;
+      const body: Record<string, unknown> = {
+        query,
+        topic,
+        search_depth: "basic",
+        max_results: limit,
+        include_answer: false,
+        include_domains: domainFilter,
+      };
+      if (freshness) body.time_range = freshness;
+      if (dateAfter) body.start_date = dateAfter;
+      if (dateBefore) body.end_date = dateBefore;
+      if (country && topic === "general") body.country = country;
 
-      let data: SearXNGResponse;
+      let data: TavilyResponse;
       try {
-        const response = await requestFetch(url, { signal });
+        const response = await requestFetch(`${baseUrl}/search`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify(body),
+          signal,
+        });
         const text = await response.text();
         if (!response.ok) {
-          throw new Error(`网页搜索请求失败: ${response.status} ${text.slice(0, 300)}`);
+          let detail = "";
+          try {
+            const parsed = JSON.parse(text) as TavilyErrorResponse;
+            detail = typeof parsed.detail === "string" ? parsed.detail : parsed.detail?.error ?? "";
+          } catch {
+            detail = text.slice(0, 300);
+          }
+          throw new Error(`网页搜索请求失败: ${response.status}${detail ? ` ${detail}` : ""}`);
         }
         if (!text.trim()) {
           throw new Error("网页搜索返回空响应");
         }
         try {
-          data = JSON.parse(text) as SearXNGResponse;
+          data = JSON.parse(text) as TavilyResponse;
         } catch {
           throw new Error("网页搜索返回格式无效");
         }
@@ -212,41 +254,22 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
         throw new Error(`网页搜索请求异常: ${err instanceof Error ? err.message : String(err)}`);
       }
 
-      let results = data.results ?? [];
-      // 应用域名过滤（服务端不支持时客户端过滤）
-      if (domainFilter.length > 0) {
-        results = results.filter((r) =>
-          domainFilter.some((domain) => {
-            try {
-              const host = new URL(r.url).hostname;
-              return host === domain || host.endsWith(`.${domain}`);
-            } catch {
-              return false;
-            }
-          }),
-        );
-      }
-
-      // 截取到 limit
-      const sliced = results.slice(0, limit);
-
-      // 合并 answers（SearXNG 即时回答）
-      const answers = (data.answers ?? []) as unknown[];
+      const results = data.results ?? [];
 
       return toToolResult({
         query,
-        resultCount: sliced.length,
+        resultCount: results.length,
         totalResults: results.length,
-        results: sliced.map((r) => ({
+        results: results.map((r) => ({
           title: r.title,
           url: r.url,
           snippet: r.content,
-          publishedDate: r.publishedDate,
-          engine: r.engine,
-          category: r.category,
+          publishedDate: null,
+          engine: "tavily",
+          category: topic,
+          score: r.score,
         })),
-        answers: answers.length > 0 ? answers : undefined,
-        suggestions: data.suggestions?.length ? data.suggestions : undefined,
+        answer: data.answer?.trim() ? data.answer : undefined,
       });
     },
   });

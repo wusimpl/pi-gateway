@@ -30,6 +30,7 @@ import { createFeishuMessenger, type FeishuApiClient } from "./feishu/send.js";
 import { createFeishuChoiceInteractionStore } from "./feishu/choice-interactions.js";
 import { buildFeishuChoiceActionToast, parseFeishuChoiceCardAction } from "./feishu/choice-card.js";
 import { createFeishuMemoryModelSelector } from "./feishu/model-selector.js";
+import { createFeishuCommandSelector } from "./feishu/command-selector.js";
 import { createAskUserChoiceExtension } from "./pi/extensions/ask-user-choice.js";
 import { createFeishuDocsExtension } from "./pi/extensions/feishu-docs.js";
 import { createFeishuFilesExtension } from "./pi/extensions/feishu-files.js";
@@ -131,6 +132,7 @@ async function main() {
   );
   const choiceInteractionStore = createFeishuChoiceInteractionStore();
   const memoryModelSelector = createFeishuMemoryModelSelector(feishuMessenger, choiceInteractionStore);
+  const commandSelector = createFeishuCommandSelector(feishuMessenger, choiceInteractionStore);
 
   let cronService: CronService | null = null;
   const deferredCronRunService = createDeferredCronRunService({
@@ -151,7 +153,7 @@ async function main() {
         ...(config.WEB_SEARCH_ENABLED
           ? [
               createWebSearchExtension({
-                baseUrl: config.WEB_SEARCH_BASE_URL,
+                apiKey: config.TAVILY_API_KEY,
               }),
             ]
           : []),
@@ -248,7 +250,10 @@ async function main() {
   });
   const restartService = createRestartService();
   const adminSettingsStore = createAdminSettingsStore(config.DATA_DIR);
-  const createCommandServiceWithMessenger = (messenger: AdminCaptureMessenger | typeof feishuMessenger) => createCommandService({
+  const createCommandServiceWithMessenger = (
+    messenger: AdminCaptureMessenger | typeof feishuMessenger,
+    interactive = false,
+  ) => createCommandService({
     config,
     messenger,
     sessionService,
@@ -269,9 +274,10 @@ async function main() {
     adminSettingsStore,
     memoryService,
     memorySettingsStore,
-    selectMemoryModel: (input) => memoryModelSelector.select(input),
+    selectMemoryModel: interactive ? (input) => memoryModelSelector.select(input) : undefined,
+    selectCommandOption: interactive ? (input) => commandSelector.select(input) : undefined,
   });
-  const commandService = createCommandServiceWithMessenger(feishuMessenger);
+  const commandService = createCommandServiceWithMessenger(feishuMessenger, true);
   const promptService = createPromptService({
     config,
     runtimeConfig,

@@ -26,7 +26,7 @@ const envSchema = z.object({
     .string()
     .transform((v) => v !== "false")
     .default("true"),
-  WEB_SEARCH_BASE_URL: z.string().url().default("https://sx.hkun.top"),
+  TAVILY_API_KEY: z.string().default(""),
   FIRECRAWL_ENABLED: z
     .string()
     .transform((v) => v !== "false")

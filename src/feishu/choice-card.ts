@@ -19,7 +19,8 @@ export interface FeishuChoiceCardInput {
 export interface FeishuChoiceCardAction {
   requestId: string;
   openId: string;
-  optionValue: string;
+  optionValue?: string;
+  optionValues?: string[];
   optionLabel?: string;
 }
 
@@ -135,6 +136,80 @@ export function buildFeishuChoiceSelectCardContent(
   };
 }
 
+export function buildFeishuChoiceMultiSelectCardContent(
+  input: FeishuChoiceCardInput & {
+    placeholder?: string;
+    selectedValues?: string[];
+  },
+): Record<string, unknown> {
+  const fieldName = "selected_options";
+  return {
+    schema: "2.0",
+    config: {
+      wide_screen_mode: true,
+      enable_forward: false,
+    },
+    header: {
+      title: {
+        tag: "plain_text",
+        content: input.title,
+      },
+      template: "blue",
+    },
+    body: {
+      direction: "vertical",
+      elements: [
+        {
+          tag: "markdown",
+          content: input.question,
+        },
+        {
+          tag: "form",
+          name: "choice_form",
+          elements: [
+            {
+              tag: "multi_select_static",
+              name: fieldName,
+              required: true,
+              placeholder: {
+                tag: "plain_text",
+                content: input.placeholder?.trim() || "请选择",
+              },
+              selected_values: input.selectedValues ?? [],
+              options: input.options.map((option) => ({
+                text: {
+                  tag: "plain_text",
+                  content: option.label,
+                },
+                value: option.value,
+              })),
+              type: "default",
+              width: "fill",
+            },
+            {
+              tag: "button",
+              text: {
+                tag: "plain_text",
+                content: "提交",
+              },
+              type: "primary",
+              width: "default",
+              form_action_type: "submit",
+              name: "choice_submit",
+              behaviors: [
+                {
+                  type: "callback",
+                  value: buildInteractionValue(input.requestId),
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 export function parseFeishuChoiceCardAction(data: Record<string, unknown>): FeishuChoiceCardAction | null {
   const payload = asRecord(data.event) ?? data;
   const action = asRecord(payload.action);
@@ -145,14 +220,16 @@ export function parseFeishuChoiceCardAction(data: Record<string, unknown>): Feis
   if (interactionType !== FEISHU_CHOICE_INTERACTION_TYPE) return null;
 
   const requestId = asString(value.request_id ?? value.requestId);
-  const optionValue = asString(value.option_value ?? value.optionValue ?? action.option);
+  const optionValue = asOptionalString(value.option_value ?? value.optionValue ?? action.option);
+  const optionValues = extractOptionValues(action);
   const openId = extractOpenId(payload);
-  if (!requestId || !optionValue || !openId) return null;
+  if (!requestId || (!optionValue && optionValues.length === 0) || !openId) return null;
 
   return {
     requestId,
     openId,
-    optionValue,
+    ...(optionValue ? { optionValue } : {}),
+    ...(optionValues.length > 0 ? { optionValues } : {}),
     optionLabel: asOptionalString(value.option_label ?? value.optionLabel),
   };
 }
@@ -197,6 +274,15 @@ function buildQuestionMarkdown(question: string, options: FeishuChoiceOption[]):
 
 function escapeMarkdown(text: string): string {
   return text.replace(/[\\`*_{}\[\]()#+\-.!|>]/g, "\\$&");
+}
+
+function extractOptionValues(action: Record<string, unknown>): string[] {
+  const formValue = asRecord(action.form_value ?? action.formValue);
+  const selected = formValue?.selected_options;
+  if (!Array.isArray(selected)) {
+    return [];
+  }
+  return selected.filter((value): value is string => typeof value === "string" && value.length > 0);
 }
 
 function extractOpenId(payload: Record<string, unknown>): string {

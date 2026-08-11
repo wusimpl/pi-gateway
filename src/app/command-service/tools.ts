@@ -16,9 +16,10 @@ import {
   buildToolStatusList,
   formatToolsActionReply,
 } from "./replies.js";
-import type { CommandReplySender, CommandSessionState, TargetStateAccess } from "./types.js";
+import type { CommandOptionSelector, CommandReplySender, CommandSessionState, TargetStateAccess } from "./types.js";
 
 interface ToolsCommandHandlersDeps extends TargetStateAccess {
+  selectCommandOption?: CommandOptionSelector;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
 }
@@ -54,6 +55,49 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
     }
 
     if (parsed.action === "show") {
+      if (deps.selectCommandOption) {
+        const actionSelection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "tools",
+          permissionArgs: "on read",
+          title: "管理工具",
+          question: `当前已启用 ${currentActiveTools.length}/${allToolNames.length} 个工具。`,
+          placeholder: "选择操作",
+          options: [
+            { label: "启用工具", value: "on" },
+            { label: "禁用工具", value: "off" },
+            { label: "设为指定集合", value: "set" },
+            { label: "恢复默认", value: "reset" },
+          ],
+        });
+        if (actionSelection.status !== "answered" || !actionSelection.selected) return;
+        if (actionSelection.selected === "reset") {
+          await handleToolsCommand(identity, { name: "tools", args: "reset" }, conversationTarget);
+          return;
+        }
+        const selectableTools = allToolNames.filter((name) => (
+          actionSelection.selected === "off" || canEnableToolName(name, identity, conversationTarget)
+        ));
+        const toolSelection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "tools",
+          permissionArgs: `${actionSelection.selected} ${selectableTools[0] ?? "read"}`,
+          title: `${formatToolActionLabel(actionSelection.selected)}工具`,
+          question: "可多选，选择完成后点击提交。",
+          placeholder: "选择工具",
+          options: selectableTools.map((name) => ({ label: name, value: name })),
+          multiple: true,
+          selectedValues: actionSelection.selected === "set" ? currentActiveTools : undefined,
+        });
+        if (toolSelection.status !== "answered" || !toolSelection.selectedValues?.length) return;
+        await handleToolsCommand(identity, {
+          name: "tools",
+          args: `${actionSelection.selected} ${toolSelection.selectedValues.join(" ")}`,
+        }, conversationTarget);
+        return;
+      }
       await deps.sendCommandReply(
         identity,
         conversationTarget,
@@ -166,6 +210,30 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
     };
 
     if (parsed.kind === "show") {
+      if (deps.selectCommandOption) {
+        const selection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "toolcalls",
+          permissionArgs: "name",
+          title: "工具调用展示",
+          question: `当前模式：${userState.toolCallsDisplayMode ?? "off"}\n显示数量：${userState.toolCallsVisibleCount ?? 5}`,
+          placeholder: "选择展示设置",
+          options: [
+            { label: "关闭展示", value: "off" },
+            { label: "只显示工具名", value: "name" },
+            { label: "聚焦展示", value: "focus" },
+            { label: "完整详情", value: "full" },
+            ...Array.from({ length: 20 }, (_, index) => ({
+              label: `显示最近 ${index + 1} 次`,
+              value: `count ${index + 1}`,
+            })),
+          ],
+        });
+        if (selection.status !== "answered" || !selection.selected) return;
+        await handleToolCallsCommand(identity, { name: "toolcalls", args: selection.selected }, conversationTarget);
+        return;
+      }
       const reply = handleBridgeCommand(command, {
         openId,
         toolCallsDisplayMode: userState.toolCallsDisplayMode ?? "off",
@@ -204,6 +272,24 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
 
     if (parsed.kind === "show") {
       const userState = await deps.readTargetState(identity, conversationTarget);
+      if (deps.selectCommandOption) {
+        const selection = await deps.selectCommandOption({
+          identity,
+          conversationTarget,
+          commandName: "skill-folder",
+          permissionArgs: "on",
+          title: "私有技能目录",
+          question: `当前状态：${userState?.globalAgentsSkillsEnabled === true ? "开启" : "关闭"}\n修改后新会话生效。`,
+          placeholder: "选择状态",
+          options: [
+            { label: "开启", value: "on" },
+            { label: "关闭", value: "off" },
+          ],
+        });
+        if (selection.status !== "answered" || !selection.selected) return;
+        await handleSkillFolderCommand(identity, { name: "skill-folder", args: selection.selected }, conversationTarget);
+        return;
+      }
       const reply = handleBridgeCommand(command, {
         openId,
         globalAgentsSkillsEnabled: userState?.globalAgentsSkillsEnabled === true,
@@ -230,6 +316,12 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
     handleToolCallsCommand,
     handleSkillFolderCommand,
   };
+}
+
+function formatToolActionLabel(action: string): string {
+  if (action === "on") return "启用";
+  if (action === "off") return "禁用";
+  return "指定";
 }
 
 function appendHostMachineToolRestriction(
