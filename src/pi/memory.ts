@@ -62,6 +62,17 @@ export interface MemoryExtractionResult {
   memoryMarkdown: string | null;
 }
 
+export interface MemoryChange {
+  kind: "added" | "updated" | "removed";
+  section: typeof MEMORY_SECTIONS[number];
+  text: string;
+  previousText?: string;
+}
+
+export type MemoryPersistenceResult =
+  | { status: "changed"; changes: MemoryChange[] }
+  | { status: "unchanged"; changes: [] };
+
 export interface MemoryService {
   countVisibleUserTextChars(session: MemorySessionLike): number;
   recordVisibleUserText(
@@ -75,7 +86,7 @@ export interface MemoryService {
     workspaceDir: string;
     target?: ConversationTarget;
     modelPreference: ModelPreference;
-  }): Promise<"changed" | "unchanged">;
+  }): Promise<MemoryPersistenceResult>;
 }
 
 interface MemoryServiceDeps {
@@ -126,7 +137,7 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     workspaceDir: string;
     target?: ConversationTarget;
     modelPreference: ModelPreference;
-  }): Promise<"changed" | "unchanged"> {
+  }): Promise<MemoryPersistenceResult> {
     const model = resolveMemoryModel(deps.registry, input.modelPreference);
     const auth = await deps.registry.getApiKeyAndHeaders(model);
     if (!auth.ok || !auth.apiKey) {
@@ -165,16 +176,17 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
       .trim();
     const result = parseMemoryExtractionResult(rawOutput);
     if (!result.changed) {
-      return "unchanged";
+      return { status: "unchanged", changes: [] };
     }
 
+    const changes = collectMemoryChanges(existingMemory, result.memoryMarkdown!);
     await atomicWriteMemory(memoryPath, result.memoryMarkdown!);
     logger.info("持久化记忆已更新", {
       workspaceDir: input.workspaceDir,
       scopeKind: extractionInput.scopeKind,
       reason: result.reason,
     });
-    return "changed";
+    return { status: "changed", changes };
   }
 
   return { countVisibleUserTextChars, recordVisibleUserText, extractAndPersist };
@@ -357,6 +369,63 @@ export function validateMemoryMarkdown(content: string): string {
     throw new Error("SENSITIVE_MEMORY_CONTENT");
   }
   return normalized;
+}
+
+export function collectMemoryChanges(previousMemory: string, currentMemory: string): MemoryChange[] {
+  const previousEntries = collectMemoryEntries(previousMemory);
+  const currentEntries = collectMemoryEntries(currentMemory);
+  const changes: MemoryChange[] = [];
+
+  for (const section of MEMORY_SECTIONS) {
+    const previousTexts = [...(previousEntries.get(section) ?? [])];
+    const addedTexts: string[] = [];
+
+    for (const text of currentEntries.get(section) ?? []) {
+      const unchangedIndex = previousTexts.indexOf(text);
+      if (unchangedIndex >= 0) {
+        previousTexts.splice(unchangedIndex, 1);
+      } else {
+        addedTexts.push(text);
+      }
+    }
+
+    if (previousTexts.length === 1 && addedTexts.length === 1) {
+      changes.push({
+        kind: "updated",
+        section,
+        text: addedTexts[0],
+        previousText: previousTexts[0],
+      });
+      continue;
+    }
+
+    changes.push(...previousTexts.map((text) => ({ kind: "removed" as const, section, text })));
+    changes.push(...addedTexts.map((text) => ({ kind: "added" as const, section, text })));
+  }
+
+  return changes;
+}
+
+function collectMemoryEntries(content: string): Map<typeof MEMORY_SECTIONS[number], string[]> {
+  const entries = new Map<typeof MEMORY_SECTIONS[number], string[]>();
+  let currentSection: typeof MEMORY_SECTIONS[number] | undefined;
+
+  for (const line of content.replace(/\r\n/g, "\n").split("\n")) {
+    if (line.startsWith("## ")) {
+      const section = line.slice(3) as typeof MEMORY_SECTIONS[number];
+      currentSection = MEMORY_SECTIONS.includes(section) ? section : undefined;
+      continue;
+    }
+    const match = line.trim().match(/^- \[\d{4}-\d{2}-\d{2}\] (\S.*)$/);
+    if (!currentSection || !match) {
+      continue;
+    }
+    const sectionEntries = entries.get(currentSection) ?? [];
+    sectionEntries.push(match[1]);
+    entries.set(currentSection, sectionEntries);
+  }
+
+  return entries;
 }
 
 function stripJsonFence(value: string): string {

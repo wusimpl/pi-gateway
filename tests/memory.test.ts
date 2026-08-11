@@ -6,6 +6,7 @@ import {
   EMPTY_MEMORY_MARKDOWN,
   MEMORY_USER_TEXT_ENTRY_TYPE,
   collectMemoryConversation,
+  collectMemoryChanges,
   createMemoryService,
   parseMemoryExtractionResult,
   validateMemoryMarkdown,
@@ -110,6 +111,25 @@ describe("memory result validation", () => {
   });
 });
 
+describe("memory changes", () => {
+  it("识别新增、更新和删除", () => {
+    const previous = EMPTY_MEMORY_MARKDOWN
+      .replace("## 人物信息", "## 人物信息\n\n- [2026-08-10] 用户常住上海。")
+      .replace("## 偏好", "## 偏好\n\n- [2026-08-10] 偏好详细回复。")
+      .replace("## 长期约束", "## 长期约束\n\n- [2026-08-10] 不使用 Docker。");
+    const current = EMPTY_MEMORY_MARKDOWN
+      .replace("## 人物信息", "## 人物信息\n\n- [2026-08-10] 用户常住上海。")
+      .replace("## 长期目标", "## 长期目标\n\n- [2026-08-11] 转向 AI Agent 岗位。")
+      .replace("## 偏好", "## 偏好\n\n- [2026-08-11] 偏好简洁回复。");
+
+    expect(collectMemoryChanges(previous, current)).toEqual([
+      { kind: "added", section: "长期目标", text: "转向 AI Agent 岗位。" },
+      { kind: "updated", section: "偏好", text: "偏好简洁回复。", previousText: "偏好详细回复。" },
+      { kind: "removed", section: "长期约束", text: "不使用 Docker。" },
+    ]);
+  });
+});
+
 describe("memory service persistence", () => {
   it("有变化时原子写入完整 MEMORY.md", async () => {
     const workspaceDir = await createTempDir();
@@ -145,7 +165,10 @@ describe("memory service persistence", () => {
       session,
       workspaceDir,
       modelPreference: { provider: "cpa", id: "memory-model" },
-    })).resolves.toBe("changed");
+    })).resolves.toEqual({
+      status: "changed",
+      changes: [{ kind: "added", section: "偏好", text: "偏好简洁回复。" }],
+    });
 
     const saved = await readFile(join(workspaceDir, "MEMORY.md"), "utf-8");
     expect(saved).toContain("偏好简洁回复");
@@ -169,7 +192,7 @@ describe("memory service persistence", () => {
       session: { sessionManager: { getBranch: () => [] } },
       workspaceDir,
       modelPreference: { provider: "cpa", id: "memory-model" },
-    })).resolves.toBe("unchanged");
+    })).resolves.toEqual({ status: "unchanged", changes: [] });
 
     await expect(readFile(join(workspaceDir, "MEMORY.md"), "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
   });

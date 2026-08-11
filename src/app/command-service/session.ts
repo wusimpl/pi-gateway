@@ -1,5 +1,5 @@
 import type { ConversationTarget } from "../../conversation.js";
-import { MEMORY_MIN_USER_TEXT_CHARS, type MemoryService } from "../../pi/memory.js";
+import { MEMORY_MIN_USER_TEXT_CHARS, type MemoryChange, type MemoryService } from "../../pi/memory.js";
 import type { SkillStatsStore } from "../../pi/skill-stats.js";
 import type { MemorySettingsStore } from "../../storage/memory-settings.js";
 import type { UserIdentity } from "../../types.js";
@@ -72,15 +72,17 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
         }
 
         let memorySaved = false;
+        let memoryChanges: MemoryChange[] = [];
         for (let attempt = 1; attempt <= 2; attempt += 1) {
           try {
-            await deps.memoryService.extractAndPersist({
+            const result = await deps.memoryService.extractAndPersist({
               session: oldSessionState.piSession,
               workspaceDir: deps.getWorkspaceDir(identity, conversationTarget),
               target: conversationTarget,
               modelPreference: settings.model,
             });
             memorySaved = true;
+            memoryChanges = result.changes;
             break;
           } catch (error) {
             logger.warn("持久化记忆提炼失败", {
@@ -92,6 +94,8 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
         }
         if (!memorySaved) {
           await deps.sendTextReply(identity, conversationTarget, "本次记忆未保存，将继续创建新会话。");
+        } else if (memoryChanges.length > 0) {
+          await deps.sendTextReply(identity, conversationTarget, formatMemoryChangeReply(memoryChanges));
         }
       }
     }
@@ -289,4 +293,23 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
     handleResumeCommand,
     handleSkillStatCommand,
   };
+}
+
+function formatMemoryChangeReply(changes: MemoryChange[]): string {
+  const visibleChanges = changes.slice(0, 3);
+  const lines = [
+    "🧠 已更新跨会话记忆",
+    ...visibleChanges.map((change) => `• ${formatMemoryChangeKind(change.kind)}：${change.text}`),
+  ];
+  if (changes.length > visibleChanges.length) {
+    lines.push(`• 另有 ${changes.length - visibleChanges.length} 条变化`);
+  }
+  lines.push("新会话将自动沿用。");
+  return lines.join("\n");
+}
+
+function formatMemoryChangeKind(kind: MemoryChange["kind"]): string {
+  if (kind === "added") return "新增";
+  if (kind === "updated") return "更新";
+  return "删除";
 }

@@ -23,7 +23,7 @@ function createDeps(input: {
   });
   const sendTextMessage = vi.fn().mockResolvedValue("om_reply");
   const sendRenderedMessage = vi.fn().mockResolvedValue(undefined);
-  const extractAndPersist = input.extraction ?? vi.fn().mockResolvedValue("unchanged");
+  const extractAndPersist = input.extraction ?? vi.fn().mockResolvedValue({ status: "unchanged", changes: [] });
   const readMemorySettings = vi.fn().mockResolvedValue(
     input.memorySettings === undefined
       ? { model: { provider: "cpa", id: "memory-model" } }
@@ -119,7 +119,10 @@ describe("/new memory flow", () => {
 
   it("提炼成功后才创建新会话", async () => {
     const order: string[] = [];
-    const extraction = vi.fn(async () => { order.push("memory"); return "changed" as const; });
+    const extraction = vi.fn(async () => {
+      order.push("memory");
+      return { status: "changed" as const, changes: [] };
+    });
     const deps = createDeps({ userTextChars: 50, extraction });
     deps.createNewSession.mockImplementation(async () => {
       order.push("new");
@@ -133,6 +136,36 @@ describe("/new memory flow", () => {
     );
 
     expect(order).toEqual(["memory", "new"]);
+  });
+
+  it("记忆有变化时发送一条更新消息", async () => {
+    const extraction = vi.fn().mockResolvedValue({
+      status: "changed",
+      changes: [{ kind: "added", section: "偏好", text: "偏好简洁回复。" }],
+    });
+    const deps = createDeps({ userTextChars: 50, extraction });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(deps.sendTextMessage).toHaveBeenCalledTimes(1);
+    expect(deps.createNewSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("记忆无变化时不发送更新消息", async () => {
+    const deps = createDeps({ userTextChars: 50 });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(deps.sendTextMessage).not.toHaveBeenCalled();
+    expect(deps.createNewSession).toHaveBeenCalledTimes(1);
   });
 
   it("提炼连续失败两次后提示并继续创建新会话", async () => {
