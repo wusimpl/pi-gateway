@@ -1,0 +1,150 @@
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  EMPTY_MEMORY_MARKDOWN,
+  MEMORY_USER_TEXT_ENTRY_TYPE,
+  collectMemoryConversation,
+  createMemoryService,
+  parseMemoryExtractionResult,
+  validateMemoryMarkdown,
+} from "../src/pi/memory.js";
+
+const tempDirs: string[] = [];
+
+async function createTempDir(): Promise<string> {
+  const dir = await mkdtemp(join(tmpdir(), "pi-gateway-memory-"));
+  tempDirs.push(dir);
+  return dir;
+}
+
+afterEach(async () => {
+  await Promise.all(tempDirs.splice(0).map((dir) => rm(dir, { recursive: true, force: true })));
+});
+
+describe("memory conversation", () => {
+  it("只用网关记录的可见用户文本计算门槛", () => {
+    const session = {
+      sessionManager: {
+        getBranch: () => [
+          { type: "custom", customType: MEMORY_USER_TEXT_ENTRY_TYPE, data: { text: "a".repeat(49) } },
+          { type: "message", message: { role: "assistant", content: [{ type: "text", text: "b".repeat(500) }] } },
+          { type: "message", message: { role: "toolResult", content: [{ type: "text", text: "c".repeat(500) }] } },
+        ] as any,
+      },
+    };
+    const service = createMemoryService({ registry: {} as any });
+
+    expect(service.countVisibleUserTextChars(session)).toBe(49);
+  });
+
+  it("群聊用户文本保留成员稳定标识，且不重复读取 Pi user message", () => {
+    const session = {
+      sessionManager: {
+        getBranch: () => [
+          {
+            type: "custom",
+            customType: MEMORY_USER_TEXT_ENTRY_TYPE,
+            data: { text: "我长期负责 Agent 项目", name: "Andy", openId: "ou_1" },
+          },
+          { type: "message", message: { role: "user", content: "发送者：Andy\n用户消息：\n我长期负责 Agent 项目" } },
+          { type: "message", message: { role: "assistant", content: [{ type: "text", text: "已了解。" }] } },
+          { type: "compaction", summary: "此前讨论了长期项目。" },
+        ] as any,
+      },
+    };
+
+    const result = collectMemoryConversation(session);
+
+    expect(result.userText).toBe("我长期负责 Agent 项目");
+    expect(result.conversationText.match(/我长期负责 Agent 项目/g)).toHaveLength(1);
+    expect(result.conversationText).toContain("Andy / ou_1");
+    expect(result.compactionSummary).toBe("此前讨论了长期项目。");
+  });
+});
+
+describe("memory result validation", () => {
+  it("接受完整固定分类结构", () => {
+    const parsed = parseMemoryExtractionResult(JSON.stringify({
+      changed: true,
+      reason: "新增长期目标",
+      memory_markdown: EMPTY_MEMORY_MARKDOWN.replace("## 长期目标", "## 长期目标\n\n- [2026-08-11] 转向 AI Agent 岗位。"),
+    }));
+
+    expect(parsed.changed).toBe(true);
+    expect(parsed.memoryMarkdown).toContain("转向 AI Agent 岗位");
+  });
+
+  it("拒绝缺分类或含敏感凭据的结果", () => {
+    expect(() => validateMemoryMarkdown("# 持久化记忆\n\n## 人物信息")).toThrow();
+    expect(() => validateMemoryMarkdown(
+      EMPTY_MEMORY_MARKDOWN.replace("## 偏好", "## 偏好\n\n- [2026-08-11] API Key: secret-value"),
+    )).toThrow("SENSITIVE_MEMORY_CONTENT");
+  });
+});
+
+describe("memory service persistence", () => {
+  it("有变化时原子写入完整 MEMORY.md", async () => {
+    const workspaceDir = await createTempDir();
+    const completeModel = vi.fn().mockResolvedValue({
+      stopReason: "stop",
+      content: [{
+        type: "text",
+        text: JSON.stringify({
+          changed: true,
+          reason: "新增偏好",
+          memory_markdown: EMPTY_MEMORY_MARKDOWN.replace("## 偏好", "## 偏好\n\n- [2026-08-11] 偏好简洁回复。"),
+        }),
+      }],
+    });
+    const model = { provider: "cpa", id: "memory-model" } as any;
+    const service = createMemoryService({
+      registry: {
+        find: vi.fn(() => model),
+        getApiKeyAndHeaders: vi.fn().mockResolvedValue({ ok: true, apiKey: "test-key", headers: {} }),
+      } as any,
+      completeModel: completeModel as any,
+      now: () => new Date(2026, 7, 11),
+    });
+    const session = {
+      sessionManager: {
+        getBranch: () => [
+          { type: "custom", customType: MEMORY_USER_TEXT_ENTRY_TYPE, data: { text: "我以后都希望回复尽量简洁直接，不要模板化收尾。" } },
+        ] as any,
+      },
+    };
+
+    await expect(service.extractAndPersist({
+      session,
+      workspaceDir,
+      modelPreference: { provider: "cpa", id: "memory-model" },
+    })).resolves.toBe("changed");
+
+    const saved = await readFile(join(workspaceDir, "MEMORY.md"), "utf-8");
+    expect(saved).toContain("偏好简洁回复");
+    expect(completeModel).toHaveBeenCalledTimes(1);
+  });
+
+  it("无变化时不创建 MEMORY.md", async () => {
+    const workspaceDir = await createTempDir();
+    const service = createMemoryService({
+      registry: {
+        find: vi.fn(() => ({ provider: "cpa", id: "memory-model" })),
+        getApiKeyAndHeaders: vi.fn().mockResolvedValue({ ok: true, apiKey: "test-key", headers: {} }),
+      } as any,
+      completeModel: vi.fn().mockResolvedValue({
+        stopReason: "stop",
+        content: [{ type: "text", text: JSON.stringify({ changed: false, reason: "无长期信息", memory_markdown: null }) }],
+      }) as any,
+    });
+
+    await expect(service.extractAndPersist({
+      session: { sessionManager: { getBranch: () => [] } },
+      workspaceDir,
+      modelPreference: { provider: "cpa", id: "memory-model" },
+    })).resolves.toBe("unchanged");
+
+    await expect(readFile(join(workspaceDir, "MEMORY.md"), "utf-8")).rejects.toMatchObject({ code: "ENOENT" });
+  });
+});

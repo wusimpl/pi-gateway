@@ -169,17 +169,23 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
       const reply = handleBridgeCommand(command, {
         openId,
         toolCallsDisplayMode: userState.toolCallsDisplayMode ?? "off",
+        toolCallsVisibleCount: userState.toolCallsVisibleCount ?? 5,
       });
       await deps.sendCommandReply(identity, conversationTarget, reply);
       return;
     }
 
-    userState.toolCallsDisplayMode = parsed.mode;
+    if (parsed.kind === "set-mode") {
+      userState.toolCallsDisplayMode = parsed.mode;
+    } else {
+      userState.toolCallsVisibleCount = parsed.count;
+    }
     userState.updatedAt = new Date().toISOString();
     await deps.writeTargetState(identity, conversationTarget, userState);
     const reply = handleBridgeCommand(command, {
       openId,
-      toolCallsDisplayMode: parsed.mode,
+      toolCallsDisplayMode: userState.toolCallsDisplayMode ?? "off",
+      toolCallsVisibleCount: userState.toolCallsVisibleCount ?? 5,
     });
     await deps.sendCommandReply(identity, conversationTarget, reply);
   }

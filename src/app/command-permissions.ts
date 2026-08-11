@@ -90,7 +90,8 @@ export async function canRunBridgeCommand(
 
 export function isPrivateSuperAdminCommand(command: BridgeCommand): boolean {
   return PRIVATE_SUPER_ADMIN_COMMANDS.has(command.name)
-    || (command.name === "group" && isGroupAllowlistCommand(command.args));
+    || (command.name === "group" && isGroupAllowlistCommand(command.args))
+    || (command.name === "model" && isMemoryModelCommand(command.args));
 }
 
 function isGroupPublicCommand(command: BridgeCommand): boolean {
@@ -149,6 +150,11 @@ function isRouteWriteCommand(args: string): boolean {
   return normalized === "on" || normalized === "off";
 }
 
+function isMemoryModelCommand(args: string): boolean {
+  const normalized = args.trim().toLowerCase();
+  return normalized === "memory" || normalized.startsWith("memory ");
+}
+
 function isModelWriteCommand(args: string): boolean {
   const trimmed = args.trim();
   const normalized = trimmed.toLowerCase();
@@ -169,5 +175,5 @@ function isModelWriteCommand(args: string): boolean {
 }
 
 function isModelRouteSlot(value: string): boolean {
-  return value === "router" || value === "light" || value === "heavy";
+  return value === "router" || value === "light" || value === "heavy" || value === "memory";
 }

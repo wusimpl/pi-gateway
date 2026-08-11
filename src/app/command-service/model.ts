@@ -9,7 +9,9 @@ import {
   hasCompleteModelRoutingConfig,
   setModelRouteSlot,
 } from "../../pi/model-routing.js";
+import type { MemorySettingsStore } from "../../storage/memory-settings.js";
 import type { UserIdentity } from "../../types.js";
+import { isSuperAdminOpenId } from "../access-control.js";
 import { handleBridgeCommand, type BridgeCommand } from "../commands.js";
 import {
   getCurrentModelLabel,
@@ -27,6 +29,7 @@ interface ModelCommandHandlersDeps extends TargetStateAccess {
   listAvailableModels(): Promise<AvailableModelInfo[]>;
   findAvailableModel(rawRef: string): Promise<AvailableModelInfo | null>;
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
+  memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
 }
@@ -39,6 +42,11 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
   ): Promise<void> {
     const openId = identity.openId;
     const argText = command.args.trim();
+
+    if (argText.toLowerCase() === "memory" || argText.toLowerCase().startsWith("memory ")) {
+      await handleMemoryModelCommand(identity, argText, conversationTarget);
+      return;
+    }
 
     if (!argText || argText.toLowerCase() === "status") {
       const sessionState = await deps.getActiveSession(identity, conversationTarget);
@@ -125,6 +133,52 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
       modelRouteSlot: parsed.slot,
     });
     await deps.sendCommandReply(identity, conversationTarget, reply);
+  }
+
+  async function handleMemoryModelCommand(
+    identity: UserIdentity,
+    argText: string,
+    conversationTarget?: ConversationTarget,
+  ): Promise<void> {
+    if (conversationTarget?.kind !== "p2p" || !isSuperAdminOpenId(identity.openId)) {
+      await deps.sendTextReply(identity, conversationTarget, "这个命令只有 Super Admin 可以在机器人私聊中使用。");
+      return;
+    }
+    if (!deps.memorySettingsStore) {
+      throw new Error("MEMORY_SETTINGS_STORE_REQUIRED");
+    }
+
+    const modelRef = argText.slice("memory".length).trim();
+    if (!modelRef) {
+      const [settings, availableModels] = await Promise.all([
+        deps.memorySettingsStore.readMemorySettings(),
+        deps.listAvailableModels(),
+      ]);
+      const lines = [
+        `当前记忆模型：${settings ? formatModelLabel(settings.model.provider, settings.model.id) : "未配置"}`,
+        "",
+        ...availableModels.map((model) => `${model.order}. ${model.label}`),
+        "",
+        "设置：/model memory <序号或provider/model>",
+      ];
+      await deps.sendCommandReply(identity, conversationTarget, lines.join("\n"));
+      return;
+    }
+
+    const targetModel = await deps.findAvailableModel(modelRef);
+    if (!targetModel) {
+      await deps.sendTextReply(identity, conversationTarget, "没找到这个模型，或者它现在还不能用。先执行 /model memory 查看可用编号。");
+      return;
+    }
+
+    await deps.memorySettingsStore.writeMemorySettings({
+      model: { provider: targetModel.provider, id: targetModel.id },
+    });
+    await deps.sendCommandReply(
+      identity,
+      conversationTarget,
+      `✅ 已设置记忆模型: ${formatModelLabel(targetModel.provider, targetModel.id)}`,
+    );
   }
 
   async function handleRouteCommand(

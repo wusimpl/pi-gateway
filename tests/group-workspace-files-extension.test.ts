@@ -2,6 +2,7 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
+import { SUPER_ADMIN_OPEN_ID } from "../src/app/access-control.js";
 import {
   createGroupWorkspaceFilesExtension,
   isGroupWorkspacePathAllowed,
@@ -187,7 +188,7 @@ describe("group workspace files extension", () => {
     }
   });
 
-  it.skip("私聊同样限制在自己的工作空间内", async () => {
+  it.skip("普通私聊限制在自己的工作空间内", async () => {
     const workspace = await createTempDir("pi-gateway-p2p-workspace-");
     bindWorkspaceIdentity(workspace, { openId: "ou_1" });
     const handler = getToolCallHandler();
@@ -196,6 +197,35 @@ describe("group workspace files extension", () => {
       { toolName: "write", input: { path: "notes/todo.md" } },
       createContext(workspace),
     )).resolves.toBeUndefined();
+    await expect(handler(
+      { toolName: "read", input: { path: "/tmp/anywhere" } },
+      createContext(workspace),
+    )).resolves.toEqual({
+      block: true,
+      reason: "文件工具只能访问当前会话工作空间。",
+    });
+  });
+
+  it("超级管理员私聊不受工作空间拦截", async () => {
+    const workspace = await createTempDir("pi-gateway-super-admin-p2p-");
+    bindWorkspaceIdentity(workspace, { openId: SUPER_ADMIN_OPEN_ID });
+    const handler = getToolCallHandler();
+
+    await expect(handler(
+      { toolName: "read", input: { path: "/tmp/anywhere" } },
+      createContext(workspace),
+    )).resolves.toBeUndefined();
+    await expect(handler(
+      { toolName: "bash", input: { command: "pwd" } },
+      createContext(workspace),
+    )).resolves.toBeUndefined();
+  });
+
+  it.skip("超级管理员群聊仍受工作空间限制", async () => {
+    const workspace = await createTempDir("pi-gateway-super-admin-group-");
+    bindWorkspaceIdentity(workspace, { openId: SUPER_ADMIN_OPEN_ID }, createGroupTarget());
+    const handler = getToolCallHandler();
+
     await expect(handler(
       { toolName: "read", input: { path: "/tmp/anywhere" } },
       createContext(workspace),

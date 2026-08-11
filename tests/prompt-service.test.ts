@@ -23,6 +23,7 @@ describe("createPromptService", () => {
   const readCachedQuotedMessage = vi.fn();
   const resolveSenderName = vi.fn();
   const modelRouterRoute = vi.fn();
+  const recordVisibleUserText = vi.fn();
 
   beforeEach(() => {
     preparePromptInput.mockReset();
@@ -45,6 +46,7 @@ describe("createPromptService", () => {
     readCachedQuotedMessage.mockReset();
     resolveSenderName.mockReset();
     modelRouterRoute.mockReset();
+    recordVisibleUserText.mockReset();
 
     addProcessingReaction.mockResolvedValue("reaction_queued_1");
     acquireLock.mockReturnValue(true);
@@ -175,6 +177,7 @@ describe("createPromptService", () => {
       preparePromptInput,
       resolveSenderName,
       modelRouter: { route: modelRouterRoute },
+      memoryService: { recordVisibleUserText },
     });
     return { promptService, readUserState, readSessionState };
   }
@@ -329,6 +332,7 @@ describe("createPromptService", () => {
       readQuotedMessage,
       preparePromptInput,
       resolveSenderName,
+      memoryService: { recordVisibleUserText },
     });
 
     await promptService.handleUserPrompt(
@@ -366,8 +370,14 @@ describe("createPromptService", () => {
       undefined,
       expect.any(Function),
       target,
+      5,
     );
     expect(resolveSenderName).toHaveBeenCalledWith({ openId: "ou_1", userId: "u_1" }, target);
+    expect(recordVisibleUserText).toHaveBeenCalledWith(
+      expect.anything(),
+      "hello",
+      { openId: "ou_1", userId: "u_1", name: "Andy" },
+    );
     expect(touchSessionForTarget).toHaveBeenCalledWith({ openId: "ou_1", userId: "u_1" }, target, "om_group_1");
     expect(touchSession).not.toHaveBeenCalled();
     expect(releaseLock).toHaveBeenCalledWith("oc_1", "om_group_1");
@@ -522,6 +532,8 @@ describe("createPromptService", () => {
       "off",
       undefined,
       expect.any(Function),
+      undefined,
+      5,
     );
   });
 
@@ -1328,6 +1340,7 @@ describe("createPromptService", () => {
       undefined,
       expect.any(Function),
       target,
+      5,
     );
     expect(touchSessionForTarget).toHaveBeenCalledWith({ openId: "ou_1", userId: "u_1" }, target, "om_group_route");
     expect(touchSession).not.toHaveBeenCalled();
@@ -1385,6 +1398,7 @@ describe("createPromptService", () => {
       undefined,
       expect.any(Function),
       target,
+      5,
     );
     expect(touchSessionForTarget).toHaveBeenCalledWith({ openId: "ou_1", userId: "u_1" }, target, "om_group_no_route");
   });

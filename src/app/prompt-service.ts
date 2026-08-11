@@ -7,6 +7,7 @@ import type { FeishuInboundMessage, FeishuMediaProcessingOptions, PreparedPrompt
 import type { FeishuMessenger } from "../feishu/send.js";
 import { registerSessionReaction, type PromptRunner } from "../pi/stream.js";
 import { createModelRouter, type ModelRouter } from "../pi/model-routing.js";
+import type { MemoryService } from "../pi/memory.js";
 import type { SessionService } from "../pi/sessions.js";
 import type { WorkspaceService } from "../pi/workspace.js";
 import type { QuotedMessageStore } from "../storage/quoted-messages.js";
@@ -74,6 +75,7 @@ interface PromptServiceDeps {
   deferredCronRunService?: Pick<DeferredCronRunService, "flush">;
   resolveSenderName?: (identity: UserIdentity, conversationTarget: ConversationTarget) => Promise<string | null>;
   modelRouter?: ModelRouter;
+  memoryService?: Pick<MemoryService, "recordVisibleUserText">;
 }
 
 export function createPromptService(deps: PromptServiceDeps): PromptService {
@@ -259,6 +261,7 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
           ? deps.runtimeConfig.getStreamingEnabled()
           : deps.config.STREAMING_ENABLED);
       const toolCallsDisplayMode = userState?.toolCallsDisplayMode ?? "off";
+      const toolCallsVisibleCount = userState?.toolCallsVisibleCount ?? 5;
       const promptInput = addConversationPromptContext(
         await preparePromptInput(enrichedMessage, piSession, buildPromptPreparationOptions(identity, conversationTarget), {
           downloadResource: deps.downloadResource,
@@ -266,6 +269,10 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         promptIdentity,
         conversationTarget,
       );
+      const visibleUserText = getVisibleUserText(message);
+      if (visibleUserText) {
+        deps.memoryService?.recordVisibleUserText(piSession, visibleUserText, promptIdentity);
+      }
       if (deps.runtimeState.isStopRequested(conversationKey, messageId)) {
         logger.info("prompt 输入准备完成前收到停止请求，已跳过 prompt", { openId, conversationKey, messageId });
         return;
@@ -286,6 +293,7 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
             undefined,
             () => deps.runtimeState.isStopRequested(conversationKey, messageId),
             targetForRunner,
+            toolCallsVisibleCount,
           )
         : await deps.promptRunner.promptSession(
             piSession,
@@ -298,6 +306,8 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
             toolCallsDisplayMode,
             undefined,
             () => deps.runtimeState.isStopRequested(conversationKey, messageId),
+            undefined,
+            toolCallsVisibleCount,
           );
 
       if (result.error && !result.text && !result.aborted && !result.displayed) {
@@ -371,6 +381,10 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         await piSession.followUp(promptInput.text, promptInput.images);
       } else {
         await piSession.steer(promptInput.text, promptInput.images);
+      }
+      const visibleUserText = getVisibleUserText(message);
+      if (visibleUserText) {
+        deps.memoryService?.recordVisibleUserText(piSession, visibleUserText, promptIdentity);
       }
       const queuedPromptText = readLastQueuedPromptText(piSession, behavior) ?? promptText;
 
@@ -475,6 +489,19 @@ function applyUserPromptPreferences(
   }
 
   session.setThinkingLevel(userState.thinkingLevel);
+}
+
+function getVisibleUserText(message: FeishuInboundMessage): string | undefined {
+  if (message.kind !== "text") {
+    return undefined;
+  }
+
+  let text = message.text;
+  for (const image of message.embeddedImages ?? []) {
+    text = text.replaceAll(image.placeholder, "");
+  }
+  const normalized = text.trim();
+  return normalized && !normalized.startsWith("/") ? normalized : undefined;
 }
 
 function addConversationPromptContext(

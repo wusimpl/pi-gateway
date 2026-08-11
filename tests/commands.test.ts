@@ -269,11 +269,13 @@ describe("handleBridgeCommand", () => {
     expect(handleBridgeCommand("toolcalls", { toolCallsDisplayMode: "name" })).toBe(
       "🛠️ 工具调用展示\n" +
         "当前模式：只显示工具名\n" +
+        "显示数量：最近 5 次调用\n" +
         "\n" +
         "关闭：/toolcalls off\n" +
         "只显示工具名：/toolcalls name\n" +
         "聚焦展示：/toolcalls focus\n" +
-        "显示详情：/toolcalls full",
+        "显示详情：/toolcalls full\n" +
+        "显示数量：/toolcalls count <1-20>",
     );
   });
 
@@ -395,9 +397,10 @@ describe("handleBridgeCommand", () => {
       } as any),
     ).toBe(
       "🧰 当前 tools（2/3 已启用）\n" +
-        "✅ read\n" +
-        "✅ bash\n" +
-        "❌ edit\n" +
+        "| 工具 | 工具 |\n" +
+        "| --- | --- |\n" +
+        "| ✅ read | ❌ edit |\n" +
+        "| ✅ bash |  |\n" +
         "\n" +
         "查看：/tools\n" +
         "启用：/tools on <tool...>\n" +

@@ -692,6 +692,48 @@ describe("promptSession", () => {
     );
   });
 
+  it("工具调用数量可配置，只显示最近的调用", async () => {
+    const { promptSession } = await import("../src/pi/stream.js");
+    const toolNames = ["read", "bash", "edit"];
+    const events = toolNames.flatMap((toolName, index) => [
+      {
+        type: "tool_execution_start",
+        toolCallId: `call_${index}`,
+        toolName,
+        args: {},
+      } as any,
+      {
+        type: "tool_execution_end",
+        toolCallId: `call_${index}`,
+        toolName,
+        isError: false,
+        result: {},
+      } as any,
+    ]);
+    const session = createSession([...events, { type: "message_end" }]);
+
+    await promptSession(
+      session as any,
+      "hi",
+      "ou_1",
+      "om_source_1",
+      undefined,
+      false,
+      2000,
+      "name",
+      undefined,
+      undefined,
+      undefined,
+      2,
+    );
+
+    expect(mockSendRenderedMessage).toHaveBeenCalledWith(
+      "ou_1",
+      " ---\n**工具调用**\n🛠️ bash 🛠️ edit",
+      2000,
+    );
+  });
+
   it("工具调用 name 模式每行最多显示三个工具名", async () => {
     const { promptSession } = await import("../src/pi/stream.js");
     const toolNames = ["read", "bash", "edit", "grep", "write"];

@@ -1,0 +1,163 @@
+import { describe, expect, it, vi } from "vitest";
+import { SUPER_ADMIN_OPEN_ID } from "../src/app/access-control.js";
+import { createCommandService } from "../src/app/command-service.js";
+
+const p2pTarget = {
+  kind: "p2p",
+  key: SUPER_ADMIN_OPEN_ID,
+  receiveIdType: "open_id",
+  receiveId: SUPER_ADMIN_OPEN_ID,
+} as const;
+
+function createDeps(input: {
+  userTextChars?: number;
+  memorySettings?: { model: { provider: string; id: string } } | null;
+  extraction?: ReturnType<typeof vi.fn>;
+} = {}) {
+  const oldSession = { sessionManager: { getBranch: vi.fn(() => []) } };
+  const getOrCreateActiveSession = vi.fn().mockResolvedValue({ activeSessionId: "old", piSession: oldSession });
+  const createNewSession = vi.fn().mockResolvedValue({
+    activeSessionId: "new",
+    piSession: { model: { provider: "cpa", id: "chat-model" } },
+  });
+  const sendTextMessage = vi.fn().mockResolvedValue("om_reply");
+  const sendRenderedMessage = vi.fn().mockResolvedValue(undefined);
+  const extractAndPersist = input.extraction ?? vi.fn().mockResolvedValue("unchanged");
+  const readMemorySettings = vi.fn().mockResolvedValue(
+    input.memorySettings === undefined
+      ? { model: { provider: "cpa", id: "memory-model" } }
+      : input.memorySettings,
+  );
+  const writeMemorySettings = vi.fn().mockResolvedValue(undefined);
+
+  const service = createCommandService({
+    config: {
+      TEXT_CHUNK_LIMIT: 2000,
+      CRON_DEFAULT_TZ: "Asia/Shanghai",
+      FEISHU_AUDIO_TRANSCRIBE_DOUBAO_API_KEY: "",
+      DATA_DIR: "/tmp/pi-gateway-test",
+    },
+    messenger: { sendTextMessage, sendRenderedMessage },
+    sessionService: {
+      getOrCreateActiveSession,
+      createNewSession,
+      listSessions: vi.fn(),
+      resumeSession: vi.fn(),
+    },
+    userStateStore: { readUserState: vi.fn(), writeUserState: vi.fn() },
+    workspaceService: { getUserWorkspaceDir: vi.fn(() => "/tmp/workspace") },
+    runtimeState: {
+      isLocked: vi.fn(() => false),
+      hasActiveLocks: vi.fn(() => false),
+      beginRestartDrain: vi.fn(() => "started"),
+      cancelRestartDrain: vi.fn(),
+      requestStop: vi.fn(),
+    },
+    restartService: { restartGateway: vi.fn() },
+    listAvailableModels: vi.fn().mockResolvedValue([
+      { order: 1, provider: "cpa", id: "memory-model", label: "cpa/memory-model", model: {} },
+    ]),
+    findAvailableModel: vi.fn().mockResolvedValue({
+      order: 1,
+      provider: "cpa",
+      id: "memory-model",
+      label: "cpa/memory-model",
+      model: {},
+    }),
+    memoryService: {
+      countVisibleUserTextChars: vi.fn(() => input.userTextChars ?? 50),
+      extractAndPersist,
+    },
+    memorySettingsStore: { readMemorySettings, writeMemorySettings },
+  });
+
+  return {
+    service,
+    createNewSession,
+    getOrCreateActiveSession,
+    extractAndPersist,
+    readMemorySettings,
+    writeMemorySettings,
+    sendTextMessage,
+    sendRenderedMessage,
+  };
+}
+
+describe("/new memory flow", () => {
+  it("49 字直接创建新会话，不读取记忆模型配置", async () => {
+    const deps = createDeps({ userTextChars: 49 });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(deps.readMemorySettings).not.toHaveBeenCalled();
+    expect(deps.extractAndPersist).not.toHaveBeenCalled();
+    expect(deps.createNewSession).toHaveBeenCalledTimes(1);
+  });
+
+  it("50 字且未配置模型时阻止创建新会话", async () => {
+    const deps = createDeps({ userTextChars: 50, memorySettings: null });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(deps.createNewSession).not.toHaveBeenCalled();
+    expect(deps.extractAndPersist).not.toHaveBeenCalled();
+  });
+
+  it("提炼成功后才创建新会话", async () => {
+    const order: string[] = [];
+    const extraction = vi.fn(async () => { order.push("memory"); return "changed" as const; });
+    const deps = createDeps({ userTextChars: 50, extraction });
+    deps.createNewSession.mockImplementation(async () => {
+      order.push("new");
+      return { activeSessionId: "new", piSession: { model: { provider: "cpa", id: "chat-model" } } };
+    });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(order).toEqual(["memory", "new"]);
+  });
+
+  it("提炼连续失败两次后提示并继续创建新会话", async () => {
+    const extraction = vi.fn().mockRejectedValue(new Error("model failed"));
+    const deps = createDeps({ userTextChars: 50, extraction });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(extraction).toHaveBeenCalledTimes(2);
+    expect(deps.createNewSession).toHaveBeenCalledTimes(1);
+    expect(deps.sendTextMessage).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("/model memory", () => {
+  it("Super Admin 私聊可以保存独立记忆模型且不切换当前会话模型", async () => {
+    const deps = createDeps();
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "model", args: "memory 1" },
+      p2pTarget,
+    );
+
+    expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      model: { provider: "cpa", id: "memory-model" },
+    });
+    expect(deps.getOrCreateActiveSession).not.toHaveBeenCalled();
+  });
+});

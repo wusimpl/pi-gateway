@@ -26,15 +26,18 @@ describe("canRunBridgeCommand", () => {
     await expect(canRunBridgeCommand(identity, { name: "restart", args: "" }, p2pTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "p2p", args: "policy whitelist" }, p2pTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "stt", args: "provider whisper" }, p2pTarget)).resolves.toBe(false);
+    await expect(canRunBridgeCommand(identity, { name: "model", args: "memory" }, p2pTarget)).resolves.toBe(false);
   });
 
   it("super admin 只能在私聊里执行全局管理命令", async () => {
     const superAdmin = { openId: SUPER_ADMIN_OPEN_ID };
     await expect(canRunBridgeCommand(superAdmin, { name: "restart", args: "" }, p2pTarget)).resolves.toBe(true);
     await expect(canRunBridgeCommand(superAdmin, { name: "p2p", args: "policy whitelist" }, p2pTarget)).resolves.toBe(true);
+    await expect(canRunBridgeCommand(superAdmin, { name: "model", args: "memory" }, p2pTarget)).resolves.toBe(true);
     await expect(canRunBridgeCommand(superAdmin, { name: "tools", args: "on read" }, groupTarget)).resolves.toBe(true);
     await expect(canRunBridgeCommand(superAdmin, { name: "restart", args: "" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(superAdmin, { name: "p2p", args: "policy whitelist" }, groupTarget)).resolves.toBe(false);
+    await expect(canRunBridgeCommand(superAdmin, { name: "model", args: "memory" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(superAdmin, { name: "group", args: "allowlist show" }, groupTarget)).resolves.toBe(false);
   });
 

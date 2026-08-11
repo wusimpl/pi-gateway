@@ -45,7 +45,7 @@ const PROMPT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 /** Pi prompt 绝对超时兜底：即使持续有进度，也不能无限运行（2 小时） */
 const PROMPT_ABSOLUTE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const STREAMING_UPDATE_INTERVAL_MS = 300;
-const MAX_VISIBLE_TOOL_CALLS = 5;
+const DEFAULT_VISIBLE_TOOL_CALLS = 5;
 const TOOL_CALL_NAMES_PER_LINE = 3;
 const TOOL_CALL_FOCUS_ITEMS_PER_LINE = 2;
 const TOOL_SUMMARY_MAX_CHARS = 80;
@@ -99,6 +99,7 @@ export interface PromptRunner {
     timeoutMs?: number,
     isAbortRequested?: () => boolean,
     conversationTarget?: ConversationTarget,
+    toolCallsVisibleCount?: number,
   ): Promise<PromptResult>;
 }
 
@@ -178,6 +179,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       timeoutMs: number = PROMPT_IDLE_TIMEOUT_MS,
       isAbortRequested?: () => boolean,
       conversationTarget?: ConversationTarget,
+      toolCallsVisibleCount: number = DEFAULT_VISIBLE_TOOL_CALLS,
     ): Promise<PromptResult> {
       const normalizedPrompt = typeof promptInput === "string" ? { text: promptInput } : promptInput;
       let fullText = "";
@@ -199,6 +201,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       const toolCallMap = new Map<string, ToolCallState>();
       const target = conversationTarget ?? createP2PTarget(openId);
       const normalizedToolCallsDisplayMode = normalizeToolCallsDisplayMode(toolCallsDisplayMode);
+      const normalizedToolCallsVisibleCount = normalizeToolCallsVisibleCount(toolCallsVisibleCount);
       const showToolCallsInReply = normalizedToolCallsDisplayMode !== "off";
       const streamingAllowed = streamingEnabled && isStreamingTargetSupported(target);
       const displayHeaderText = normalizedPrompt.displayHeaderText ?? "";
@@ -257,6 +260,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
         streamingEnabled,
         streamingAllowed,
         toolCallsDisplayMode: normalizedToolCallsDisplayMode,
+        toolCallsVisibleCount: normalizedToolCallsVisibleCount,
         promptChars: normalizedPrompt.text.length,
         imageCount: normalizedPrompt.images?.length ?? 0,
         hasPrelude: Boolean(preludeText),
@@ -275,7 +279,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
 
       async function ensureStreamingMessage(
         initialBody: string = formatDisplayBody(),
-        initialTools: string = showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "",
+        initialTools: string = showToolCallsInReply
+          ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+          : "",
         initialPrelude: string = preludeText,
       ): Promise<void> {
         if (
@@ -311,13 +317,17 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       }
 
       function queueStreamingFlush(force: boolean = false): void {
-        const toolsSnapshot = showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "";
+        const toolsSnapshot = showToolCallsInReply
+          ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+          : "";
         if (!streamingAllowed || streamingBroken || !hasVisibleStreamingContent(formatDisplayBody(), toolsSnapshot, preludeText)) {
           return;
         }
         if (force) {
           const bodySnapshot = formatDisplayBody();
-          const forcedToolsSnapshot = showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "";
+          const forcedToolsSnapshot = showToolCallsInReply
+            ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+            : "";
           if (pendingTimer) {
             clearTimeout(pendingTimer);
             pendingTimer = null;
@@ -334,7 +344,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
 
       async function flushStreamingState(
         nextBody: string = formatDisplayBody(),
-        nextTools: string = showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "",
+        nextTools: string = showToolCallsInReply
+          ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+          : "",
       ): Promise<void> {
         if (streamingBroken) return;
         await ensureStreamingMessage(nextBody, nextTools);
@@ -770,7 +782,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
           !streamingBroken &&
           hasVisibleStreamingContent(
             formatDisplayBody(),
-            showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "",
+            showToolCallsInReply
+              ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+              : "",
             preludeText,
           )
         ) {
@@ -796,7 +810,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
           : fullText;
       const footer = includeFooter ? formatLabeledFooter(formatPromptFooter(session), footerLabel) : undefined;
       const finalText = appendMessageFooter(formatDisplayBody(displayText), footer);
-      const finalToolsText = showToolCallsInReply ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode) : "";
+      const finalToolsText = showToolCallsInReply
+        ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+        : "";
       const finalOutputText = abortedByUser
         ? (streamingMessage ? STOP_MESSAGE : "")
         : finalText || (streamingMessage ? "已完成，但没有生成可展示的正文。" : "");
@@ -880,6 +896,7 @@ export async function promptSession(
   timeoutMs: number = PROMPT_IDLE_TIMEOUT_MS,
   isAbortRequested?: () => boolean,
   conversationTarget?: ConversationTarget,
+  toolCallsVisibleCount: number = DEFAULT_VISIBLE_TOOL_CALLS,
 ): Promise<PromptResult> {
   return defaultPromptRunner.promptSession(
     session,
@@ -893,6 +910,7 @@ export async function promptSession(
     timeoutMs,
     isAbortRequested,
     conversationTarget,
+    toolCallsVisibleCount,
   );
 }
 
@@ -1311,8 +1329,9 @@ function countLeadingLineBreaks(text: string): number {
 function formatToolCallsSection(
   toolCallMap: ReadonlyMap<string, ToolCallState>,
   displayMode: ToolCallsDisplayMode,
+  visibleCount: number,
 ): string {
-  const toolCalls = Array.from(toolCallMap.values()).slice(-MAX_VISIBLE_TOOL_CALLS);
+  const toolCalls = Array.from(toolCallMap.values()).slice(-visibleCount);
   if (toolCalls.length === 0) return "";
 
   const lines = [" ---", "**工具调用**"];
@@ -1492,6 +1511,10 @@ function normalizeToolCallsDisplayMode(mode: ToolCallsDisplayMode | boolean): To
     return mode ? "full" : "off";
   }
   return mode;
+}
+
+function normalizeToolCallsVisibleCount(value: number): number {
+  return Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_VISIBLE_TOOL_CALLS;
 }
 
 function formatToolStatus(status: ToolCallState["status"]): string {

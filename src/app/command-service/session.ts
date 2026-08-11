@@ -1,7 +1,10 @@
 import type { ConversationTarget } from "../../conversation.js";
+import { MEMORY_MIN_USER_TEXT_CHARS, type MemoryService } from "../../pi/memory.js";
 import type { SkillStatsStore } from "../../pi/skill-stats.js";
+import type { MemorySettingsStore } from "../../storage/memory-settings.js";
 import type { UserIdentity } from "../../types.js";
 import { handleBridgeCommand, type BridgeCommand } from "../commands.js";
+import { logger } from "../logger.js";
 import {
   getCurrentModelLabel,
   getCurrentThinkingLevel,
@@ -36,6 +39,8 @@ interface SessionCommandHandlersDeps extends TargetStateAccess {
   ): Promise<CommandSessionState>;
   getWorkspaceDir(identity: UserIdentity, conversationTarget?: ConversationTarget): string;
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
+  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "extractAndPersist">;
+  memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings">;
   skillStatsStore?: Pick<SkillStatsStore, "listSkillUsage" | "reset">;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
@@ -47,6 +52,50 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
     command: BridgeCommand,
     conversationTarget?: ConversationTarget,
   ): Promise<void> {
+    if (deps.isConversationLocked(identity, conversationTarget)) {
+      await deps.sendTextReply(identity, conversationTarget, "当前还有任务在跑，等这条回复结束后再新建会话。");
+      return;
+    }
+
+    if (command.name === "new" && deps.memoryService && deps.memorySettingsStore) {
+      const oldSessionState = await deps.getActiveSession(identity, conversationTarget);
+      const userTextChars = deps.memoryService.countVisibleUserTextChars(oldSessionState.piSession);
+      if (userTextChars >= MEMORY_MIN_USER_TEXT_CHARS) {
+        const settings = await deps.memorySettingsStore.readMemorySettings();
+        if (!settings) {
+          await deps.sendTextReply(
+            identity,
+            conversationTarget,
+            "尚未配置记忆模型。请由 Super Admin 在机器人私聊中执行 /model memory <序号或provider/model> 后重试。",
+          );
+          return;
+        }
+
+        let memorySaved = false;
+        for (let attempt = 1; attempt <= 2; attempt += 1) {
+          try {
+            await deps.memoryService.extractAndPersist({
+              session: oldSessionState.piSession,
+              workspaceDir: deps.getWorkspaceDir(identity, conversationTarget),
+              target: conversationTarget,
+              modelPreference: settings.model,
+            });
+            memorySaved = true;
+            break;
+          } catch (error) {
+            logger.warn("持久化记忆提炼失败", {
+              attempt,
+              scopeKind: conversationTarget?.kind ?? "p2p",
+              error: String(error),
+            });
+          }
+        }
+        if (!memorySaved) {
+          await deps.sendTextReply(identity, conversationTarget, "本次记忆未保存，将继续创建新会话。");
+        }
+      }
+    }
+
     const sessionState = await deps.createSession(identity, conversationTarget);
     const reply = handleBridgeCommand(command, {
       openId: identity.openId,

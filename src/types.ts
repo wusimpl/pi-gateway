@@ -55,7 +55,7 @@ export interface ModelRoutingConfig {
   heavyModel?: ModelPreference;
 }
 
-export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh";
+export type ThinkingLevel = "off" | "minimal" | "low" | "medium" | "high" | "xhigh" | "max";
 export type ToolCallsDisplayMode = "off" | "name" | "focus" | "full";
 
 /** 用户持久状态 */
@@ -70,6 +70,7 @@ export interface UserState {
   streamingEnabled?: boolean;
   globalAgentsSkillsEnabled?: boolean;
   toolCallsDisplayMode?: ToolCallsDisplayMode;
+  toolCallsVisibleCount?: number;
   enabledTools?: string[];
   modelPreference?: ModelPreference;
   modelRouting?: ModelRoutingConfig;

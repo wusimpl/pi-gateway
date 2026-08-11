@@ -10,7 +10,10 @@ import {
   getConversationWorkspaceDir,
 } from "../src/pi/workspace.js";
 
-const DEFAULT_AGENTS_CONTENT = "# 此文件为项目级别规则文件 请将用户的偏好习惯等默认写入到此文件\n";
+const DEFAULT_AGENTS_CONTENT = `# 当前聊天工作区规则
+
+本文件只保存当前工作区的项目级规则。跨会话用户背景、长期目标、偏好、持续项目和长期约束应维护在根目录 \`MEMORY.md\`，不得与本文件混用。
+`;
 const groupTarget = {
   kind: "group" as const,
   key: "oc:test/group",

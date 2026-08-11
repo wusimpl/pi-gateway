@@ -92,6 +92,7 @@ interface BridgeCommandContext {
   skills?: BridgeSkillInfo[];
   tools?: BridgeToolStatus[];
   toolCallsDisplayMode?: ToolCallsDisplayMode;
+  toolCallsVisibleCount?: number;
   globalAgentsSkillsEnabled?: boolean;
   sessions?: BridgeListedSession[];
   sessionsPage?: number;
@@ -224,7 +225,7 @@ export function handleBridgeCommand(
           `🌊 stream: ${typeof context.streamingEnabled === "boolean" ? (context.streamingEnabled ? "on" : "off") : "off"}`,
           "",
           "用法：",
-          "/settings think off|minimal|low|medium|high|xhigh",
+          "/settings think off|minimal|low|medium|high|xhigh|max",
           "/settings stream on|off",
         ];
         return lines.join("\n");
@@ -251,7 +252,11 @@ export function handleBridgeCommand(
     case "tools":
       return formatToolsReply(context.tools ?? []);
     case "toolcalls":
-      return formatToolCallsReply(context.toolCallsDisplayMode ?? "off", Boolean(normalized.args.trim()));
+      return formatToolCallsReply(
+        context.toolCallsDisplayMode ?? "off",
+        Boolean(normalized.args.trim()),
+        context.toolCallsVisibleCount ?? 5,
+      );
     case "skill-folder":
       return formatSkillFolderReply(context.globalAgentsSkillsEnabled === true, Boolean(normalized.args.trim()));
     case "stop":
@@ -284,19 +289,24 @@ function formatSkillFolderReply(enabled: boolean, updated: boolean): string {
   ].join("\n");
 }
 
-function formatToolCallsReply(mode: ToolCallsDisplayMode, updated: boolean): string {
-  const current = `当前模式：${formatToolCallsMode(mode)}`;
+function formatToolCallsReply(
+  mode: ToolCallsDisplayMode,
+  updated: boolean,
+  visibleCount: number = 5,
+): string {
+  const current = [`当前模式：${formatToolCallsMode(mode)}`, `显示数量：最近 ${visibleCount} 次调用`];
   if (updated) {
-    return `✅ 已更新工具调用展示\n${current}`;
+    return `✅ 已更新工具调用展示\n${current.join("\n")}`;
   }
   return [
     "🛠️ 工具调用展示",
-    current,
+    ...current,
     "",
     "关闭：/toolcalls off",
     "只显示工具名：/toolcalls name",
     "聚焦展示：/toolcalls focus",
     "显示详情：/toolcalls full",
+    "显示数量：/toolcalls count <1-20>",
   ].join("\n");
 }
 
@@ -400,15 +410,26 @@ function formatSessionCommandReply(message: string, currentModel?: string): stri
   return `${message}\n🤖 当前模型: ${currentModel}`;
 }
 
+function formatToolStatus(tool: BridgeToolStatus | undefined): string {
+  return tool ? `${tool.enabled ? "✅" : "❌"} ${tool.name}` : "";
+}
+
 function formatToolsReply(tools: BridgeToolStatus[]): string {
   if (tools.length === 0) {
     return "当前 session 里没有可配置的 tools。";
   }
 
   const enabledCount = tools.filter((tool) => tool.enabled).length;
+  const toolRows = Array.from({ length: Math.ceil(tools.length / 2) }, (_, index) => {
+    const left = tools[index];
+    const right = tools[index + Math.ceil(tools.length / 2)];
+    return `| ${formatToolStatus(left)} | ${formatToolStatus(right)} |`;
+  });
   return [
     `🧰 当前 tools（${enabledCount}/${tools.length} 已启用）`,
-    ...tools.map((tool) => `${tool.enabled ? "✅" : "❌"} ${tool.name}`),
+    "| 工具 | 工具 |",
+    "| --- | --- |",
+    ...toolRows,
     "",
     "查看：/tools",
     "启用：/tools on <tool...>",

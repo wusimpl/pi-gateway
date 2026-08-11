@@ -2,6 +2,7 @@ import { realpath } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, isAbsolute, relative, resolve } from "node:path";
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import { isSuperAdminOpenId } from "../../app/access-control.js";
 import { getWorkspaceContext } from "../workspace-identity.js";
 
 const WORKSPACE_FILE_TOOL_NAMES = new Set(["read", "edit", "write", "ls"]);
@@ -27,6 +28,13 @@ export function createGroupWorkspaceFilesExtension(): (pi: ExtensionAPI) => void
       const workspaceContext = getWorkspaceContext(ctx.cwd, ctx.sessionManager);
       if (!workspaceContext) {
         return { block: true, reason: event.toolName === "bash" ? BASH_ACCESS_DENIED_REASON : ACCESS_DENIED_REASON };
+      }
+
+      if (
+        isSuperAdminOpenId(workspaceContext.identity.openId)
+        && (!workspaceContext.conversationTarget || workspaceContext.conversationTarget.kind === "p2p")
+      ) {
+        return undefined;
       }
 
       if (event.toolName === "bash") {

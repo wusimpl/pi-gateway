@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => {
   const startMessageConnection = vi.fn().mockResolvedValue(undefined);
   const modelRegistry = {
     getAvailable: vi.fn(() => [{ provider: "pi", id: "model-1" }]),
+    find: vi.fn(),
+    getApiKeyAndHeaders: vi.fn(),
   };
   const modelRouter = { route: vi.fn() };
   const adminServer = {
@@ -82,6 +84,8 @@ const mocks = vi.hoisted(() => {
     grokSearchApiKey: "grok-key",
     adminEnabled: false,
     createSkillStatsStore: vi.fn(() => "skill-stats-store"),
+    createMemorySettingsStore: vi.fn(() => "memory-settings-store"),
+    createMemoryService: vi.fn(() => "memory-service"),
     createSkillStatsExtension: vi.fn(() => "skill-stats-extension-factory"),
     createSessionService: vi.fn(() => ({
       disposeAllSessions: vi.fn(),
@@ -227,6 +231,14 @@ vi.mock("../src/pi/skill-stats.js", () => ({
   createSkillStatsStore: mocks.createSkillStatsStore,
 }));
 
+vi.mock("../src/storage/memory-settings.js", () => ({
+  createMemorySettingsStore: mocks.createMemorySettingsStore,
+}));
+
+vi.mock("../src/pi/memory.js", () => ({
+  createMemoryService: mocks.createMemoryService,
+}));
+
 vi.mock("../src/pi/extensions/skill-stats.js", () => ({
   createSkillStatsExtension: mocks.createSkillStatsExtension,
 }));
@@ -312,6 +324,8 @@ describe("index wiring", () => {
     mocks.grokSearchApiKey = "grok-key";
     mocks.adminEnabled = false;
     mocks.createSkillStatsStore.mockClear();
+    mocks.createMemorySettingsStore.mockClear();
+    mocks.createMemoryService.mockClear();
     mocks.createSkillStatsExtension.mockClear();
     mocks.cronService.start.mockClear();
     mocks.cronService.stop.mockClear();

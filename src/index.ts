@@ -39,6 +39,7 @@ import { createAliyunTtsExtension } from "./pi/extensions/aliyun-tts.js";
 import { createGrokSearchExtension } from "./pi/extensions/grok-search.js";
 import { createWebSearchExtension } from "./pi/extensions/web-search.js";
 import { createFirecrawlExtension } from "./pi/extensions/firecrawl.js";
+import { createMemoryService } from "./pi/memory.js";
 import { createModelRouter } from "./pi/model-routing.js";
 import { findAvailableModel, listAvailableModels } from "./pi/models.js";
 import { createPiRuntime, type PiRuntime } from "./pi/runtime.js";
@@ -49,6 +50,7 @@ import { setQuotedMessageDataDir } from "./storage/quoted-messages.js";
 import { createConversationStateStore } from "./storage/conversations.js";
 import { createGroupSettingsStore } from "./storage/group-settings.js";
 import { createGroupUnmatchedMessageStore } from "./storage/group-unmatched-messages.js";
+import { createMemorySettingsStore } from "./storage/memory-settings.js";
 import { createP2PSettingsStore } from "./storage/p2p-settings.js";
 import { createUserStateStore } from "./storage/users.js";
 import { createWorkspaceService } from "./pi/workspace.js";
@@ -94,6 +96,7 @@ async function main() {
   const groupSettingsStore = createGroupSettingsStore(config.DATA_DIR);
   const groupUnmatchedMessageStore = createGroupUnmatchedMessageStore(config.DATA_DIR);
   const p2pSettingsStore = createP2PSettingsStore(config.DATA_DIR);
+  const memorySettingsStore = createMemorySettingsStore(config.DATA_DIR);
   const workspaceService = createWorkspaceService(config.PI_WORKSPACE_ROOT);
   const skillStatsStore = createSkillStatsStore(config.DATA_DIR);
 
@@ -232,6 +235,9 @@ async function main() {
     });
     await cronService.start();
   }
+  const memoryService = createMemoryService({
+    registry: piRuntime.getModelRegistry(),
+  });
   const sessionService = createSessionService({
     runtime: piRuntime,
     userStateStore,
@@ -259,6 +265,8 @@ async function main() {
     groupUnmatchedMessageStore,
     p2pSettingsStore,
     adminSettingsStore,
+    memoryService,
+    memorySettingsStore,
   });
   const commandService = createCommandServiceWithMessenger(feishuMessenger);
   const promptService = createPromptService({
@@ -278,6 +286,7 @@ async function main() {
     readQuotedMessage: feishuMessageReader,
     resolveSenderName: async (identity) => resolveFeishuSenderName(identity),
     modelRouter: createModelRouter({ registry: piRuntime.getModelRegistry() }),
+    memoryService,
     deferredCronRunService,
   });
   const router = createMessageRouter({

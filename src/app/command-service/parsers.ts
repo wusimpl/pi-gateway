@@ -255,7 +255,7 @@ export function parseSettingsArgs(
     return { kind: "show" };
   }
 
-  const thinkMatched = trimmed.match(/^think\s+(off|minimal|low|medium|high|xhigh)$/i);
+  const thinkMatched = trimmed.match(/^think\s+(off|minimal|low|medium|high|xhigh|max)$/i);
   if (thinkMatched) {
     return { kind: "think", level: thinkMatched[1]!.toLowerCase() as ThinkingLevel };
   }
@@ -267,26 +267,40 @@ export function parseSettingsArgs(
 
   return {
     error:
-      "用法：/settings\n/settings think off|minimal|low|medium|high|xhigh\n/settings stream on|off",
+      "用法：/settings\n/settings think off|minimal|low|medium|high|xhigh|max\n/settings stream on|off",
   };
 }
+
+const MIN_VISIBLE_TOOL_CALLS = 1;
+const MAX_VISIBLE_TOOL_CALLS = 20;
 
 export function parseToolCallsArgs(
   args: string,
 ):
   | { kind: "show"; error?: undefined }
-  | { kind: "set"; mode: ToolCallsDisplayMode; error?: undefined }
-  | { kind?: undefined; mode?: undefined; error: string } {
+  | { kind: "set-mode"; mode: ToolCallsDisplayMode; error?: undefined }
+  | { kind: "set-count"; count: number; error?: undefined }
+  | { kind?: undefined; mode?: undefined; count?: undefined; error: string } {
   const normalized = args.trim().toLowerCase();
   if (!normalized) {
     return { kind: "show" };
   }
 
   if (normalized === "off" || normalized === "name" || normalized === "focus" || normalized === "full") {
-    return { kind: "set", mode: normalized };
+    return { kind: "set-mode", mode: normalized };
   }
 
-  return { error: "用法：/toolcalls、/toolcalls off、/toolcalls name、/toolcalls focus 或 /toolcalls full。" };
+  const countMatched = normalized.match(/^count\s+(\d+)$/);
+  if (countMatched) {
+    const count = Number(countMatched[1]);
+    if (Number.isSafeInteger(count) && count >= MIN_VISIBLE_TOOL_CALLS && count <= MAX_VISIBLE_TOOL_CALLS) {
+      return { kind: "set-count", count };
+    }
+  }
+
+  return {
+    error: "用法：/toolcalls、/toolcalls off|name|focus|full，或 /toolcalls count <1-20>。",
+  };
 }
 
 export function parseSkillFolderArgs(

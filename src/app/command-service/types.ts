@@ -28,6 +28,10 @@ export interface CommandPiSession {
     stopReason?: string;
     errorMessage?: string;
   }>;
+  sessionManager?: {
+    getBranch?(): import("@mariozechner/pi-coding-agent").SessionEntry[];
+    appendCustomEntry?(customType: string, data?: unknown): string | undefined;
+  };
   state?: {
     messages?: Array<{
       role?: string;

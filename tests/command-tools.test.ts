@@ -105,12 +105,11 @@ describe("command service tools", () => {
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
       "🧰 当前 tools（3/6 已启用）\n" +
-        "✅ read\n" +
-        "✅ bash\n" +
-        "❌ edit\n" +
-        "❌ write\n" +
-        "❌ grep\n" +
-        "✅ tts_synthesize\n" +
+        "| 工具 | 工具 |\n" +
+        "| --- | --- |\n" +
+        "| ✅ read | ❌ write |\n" +
+        "| ✅ bash | ❌ grep |\n" +
+        "| ❌ edit | ✅ tts_synthesize |\n" +
         "\n" +
         "查看：/tools\n" +
         "启用：/tools on <tool...>\n" +
@@ -283,7 +282,34 @@ describe("command service tools", () => {
     );
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      "✅ 已更新工具调用展示\n当前模式：只显示工具名",
+      "✅ 已更新工具调用展示\n当前模式：只显示工具名\n显示数量：最近 5 次调用",
+      2000,
+    );
+  });
+
+  it("`/toolcalls count 8` 会保存显示数量", async () => {
+    const piSession = createPiSessionMock({ activeTools: ["read", "bash"] });
+    const { service, messenger, userStateStore } = createDeps(piSession.session);
+    userStateStore.readUserState.mockResolvedValue({
+      activeSessionId: "session_1",
+      createdAt: "2026-04-27T00:00:00.000Z",
+      updatedAt: "2026-04-27T00:00:00.000Z",
+      lastActiveAt: "2026-04-27T00:00:00.000Z",
+      toolCallsDisplayMode: "focus",
+    });
+
+    await service.handleBridgeCommand(
+      { openId: "ou_1", userId: "u_1" },
+      { name: "toolcalls", args: "count 8" },
+    );
+
+    expect(userStateStore.writeUserState).toHaveBeenCalledWith(
+      "ou_1",
+      expect.objectContaining({ toolCallsVisibleCount: 8 }),
+    );
+    expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
+      "ou_1",
+      "✅ 已更新工具调用展示\n当前模式：聚焦展示\n显示数量：最近 8 次调用",
       2000,
     );
   });
@@ -309,7 +335,7 @@ describe("command service tools", () => {
     );
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      "✅ 已更新工具调用展示\n当前模式：聚焦展示",
+      "✅ 已更新工具调用展示\n当前模式：聚焦展示\n显示数量：最近 5 次调用",
       2000,
     );
   });
@@ -333,7 +359,7 @@ describe("command service tools", () => {
     expect(userStateStore.writeUserState).not.toHaveBeenCalled();
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      "🛠️ 工具调用展示\n当前模式：显示详情\n\n关闭：/toolcalls off\n只显示工具名：/toolcalls name\n聚焦展示：/toolcalls focus\n显示详情：/toolcalls full",
+      "🛠️ 工具调用展示\n当前模式：显示详情\n显示数量：最近 5 次调用\n\n关闭：/toolcalls off\n只显示工具名：/toolcalls name\n聚焦展示：/toolcalls focus\n显示详情：/toolcalls full\n显示数量：/toolcalls count <1-20>",
       2000,
     );
   });

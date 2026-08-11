@@ -3,12 +3,14 @@ import type { ConversationTarget } from "../conversation.js";
 import { getConversationTargetKey } from "../conversation.js";
 import { formatError } from "../feishu/format.js";
 import type { FeishuMessenger } from "../feishu/send.js";
+import type { MemoryService } from "../pi/memory.js";
 import type { AvailableModelInfo } from "../pi/models.js";
 import type { SessionService } from "../pi/sessions.js";
 import type { SkillStatsStore } from "../pi/skill-stats.js";
 import type { WorkspaceService } from "../pi/workspace.js";
 import type { GroupSettingsStore, PersistedGroupRoutingConfig } from "../storage/group-settings.js";
 import type { GroupUnmatchedMessageStore } from "../storage/group-unmatched-messages.js";
+import type { MemorySettingsStore } from "../storage/memory-settings.js";
 import type { P2PSettingsStore, PersistedP2PRoutingConfig } from "../storage/p2p-settings.js";
 import type { UserStateStore } from "../storage/users.js";
 import type { UserIdentity, UserState } from "../types.js";
@@ -96,6 +98,8 @@ interface CommandServiceDeps {
   groupUnmatchedMessageStore?: Pick<GroupUnmatchedMessageStore, "clear" | "count">;
   p2pSettingsStore?: Pick<P2PSettingsStore, "readP2PRoutingConfig" | "writeP2PRoutingConfig">;
   adminSettingsStore?: AdminSettingsStore;
+  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "extractAndPersist">;
+  memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
   runtimeConfig?: Pick<
     RuntimeConfigStore,
     | "getAudioTranscribeProvider"
@@ -368,6 +372,8 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     resumeTargetSession,
     getWorkspaceDir,
     isConversationLocked,
+    memoryService: deps.memoryService,
+    memorySettingsStore: deps.memorySettingsStore,
     skillStatsStore: deps.skillStatsStore,
     sendTextReply,
     sendCommandReply,
@@ -381,6 +387,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     listAvailableModels: deps.listAvailableModels,
     findAvailableModel: deps.findAvailableModel,
     isConversationLocked,
+    memorySettingsStore: deps.memorySettingsStore,
     sendTextReply,
     sendCommandReply,
   });
