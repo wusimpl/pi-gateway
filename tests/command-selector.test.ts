@@ -28,9 +28,9 @@ describe("command selector", () => {
       identity: { openId: "ou_1" },
       conversationTarget: groupTarget,
       commandName: "route",
-      title: "模型路由",
-      question: "请选择",
-      options: [{ label: "开启", value: "on" }],
+      title: "test title",
+      question: "test question",
+      options: [{ label: "test option", value: "on" }],
     })).resolves.toEqual({ status: "answered", selected: "on", selectedValues: undefined });
 
     expect(sendFeishuMessageToTarget).toHaveBeenCalledWith(
@@ -77,8 +77,8 @@ describe("command selector", () => {
     await selector.select({
       identity: { openId: "ou_1" },
       commandName: "tools",
-      title: "管理工具",
-      question: "选择工具",
+      title: "test title",
+      question: "test question",
       options: [
         { label: "read", value: "read" },
         { label: "grep", value: "grep" },

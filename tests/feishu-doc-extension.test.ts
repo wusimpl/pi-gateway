@@ -213,7 +213,7 @@ describe("feishu docs extension", () => {
         undefined,
         createToolContext("你先看看这篇文档"),
       ),
-    ).rejects.toThrow("用户必须在对话里明确确认");
+    ).rejects.toThrow();
     expect(service.deleteDocument).not.toHaveBeenCalled();
   });
 

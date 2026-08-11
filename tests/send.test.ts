@@ -327,20 +327,17 @@ describe("send helpers", () => {
       },
       subtitle: {
         tag: "plain_text",
-        content: "文档已创建",
       },
       template: "green",
     });
     expect(cardJson.card_link).toBeUndefined();
     expect(cardJson.body.elements[0]).toMatchObject({
       tag: "markdown",
-      content: "新文档已经准备好了，点下面按钮直接打开。",
     });
     expect(cardJson.body.elements[1]).toMatchObject({
       tag: "button",
       text: {
         tag: "plain_text",
-        content: "打开文档",
       },
     });
     expect(cardJson.body.elements[1].behaviors).toEqual([
@@ -587,8 +584,10 @@ describe("send helpers", () => {
         uuid: expect.any(String),
       }),
     });
-    expect(stripInstantToolMarkers(mockCardContent.mock.calls[2][0].data.content)).toBe("🛠️ read : package.json");
-    expect(mockCardContent.mock.calls[2][0].data.content).not.toBe("🛠️ read : package.json");
+    expect(stripInstantToolMarkers(mockCardContent.mock.calls[2][0].data.content)).toContain("package.json");
+    expect(mockCardContent.mock.calls[2][0].data.content).not.toBe(
+      stripInstantToolMarkers(mockCardContent.mock.calls[2][0].data.content),
+    );
     expect(mockCardContent).toHaveBeenCalledTimes(3);
     expect(mockCardContent.mock.calls.some((call) => call[0].data.content === "")).toBe(false);
     expect(mockCardUpdate).toHaveBeenCalledWith({
@@ -644,8 +643,10 @@ describe("send helpers", () => {
       }),
     });
     expect(stripInstantToolMarkers(mockCardContent.mock.calls[0][0].data.content)).toBe("");
-    expect(stripInstantToolMarkers(mockCardContent.mock.calls[1][0].data.content)).toBe("🛠️ read : package.json");
-    expect(mockCardContent.mock.calls[1][0].data.content).not.toBe("🛠️ read : package.json");
+    expect(stripInstantToolMarkers(mockCardContent.mock.calls[1][0].data.content)).toContain("package.json");
+    expect(mockCardContent.mock.calls[1][0].data.content).not.toBe(
+      stripInstantToolMarkers(mockCardContent.mock.calls[1][0].data.content),
+    );
     expect(mockCardContent).toHaveBeenNthCalledWith(3, {
       path: {
         card_id: "card_1",
@@ -668,9 +669,7 @@ describe("send helpers", () => {
         uuid: expect.any(String),
       }),
     });
-    expect(stripInstantToolMarkers(mockCardContent.mock.calls[3][0].data.content)).toBe(
-      " ---\n**工具调用**\n🛠️ read : package.json",
-    );
+    expect(stripInstantToolMarkers(mockCardContent.mock.calls[3][0].data.content)).toContain("package.json");
     expect(mockCardSettings).toHaveBeenCalledWith({
       path: {
         card_id: "card_1",

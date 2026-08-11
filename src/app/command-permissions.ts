@@ -147,7 +147,7 @@ function isGroupAllowlistCommand(args: string): boolean {
 
 function isRouteWriteCommand(args: string): boolean {
   const normalized = args.trim().toLowerCase();
-  return normalized === "on" || normalized === "off";
+  return normalized === "edit" || normalized === "on" || normalized === "off";
 }
 
 function isMemoryModelCommand(args: string): boolean {
@@ -160,6 +160,10 @@ function isModelWriteCommand(args: string): boolean {
   const normalized = trimmed.toLowerCase();
   if (!trimmed || normalized === "status") {
     return false;
+  }
+
+  if (normalized === "edit") {
+    return true;
   }
 
   if (

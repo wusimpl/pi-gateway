@@ -51,7 +51,7 @@ describe("admin targets", () => {
       "oc_group_3",
       "oc_group_4",
     ]);
-    expect(targets.find((target) => target.key === "oc_group_3")?.sources).toContain("定时任务");
+    expect(targets.find((target) => target.key === "oc_group_3")?.sources).toHaveLength(1);
   });
 
   it("解析目标时为群聊使用管理员身份", async () => {

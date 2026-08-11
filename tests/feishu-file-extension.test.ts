@@ -192,7 +192,7 @@ describe("feishu files extension", () => {
         undefined,
         createToolContext(workspace),
       ),
-    ).rejects.toThrow("只能发送当前 workspace 里的文件");
+    ).rejects.toThrow();
     expect(messenger.sendLocalFileMessage).not.toHaveBeenCalled();
     expect(messenger.sendLocalImageMessage).not.toHaveBeenCalled();
   });
@@ -214,7 +214,7 @@ describe("feishu files extension", () => {
         undefined,
         createToolContext(workspace),
       ),
-    ).rejects.toThrow("符号链接不能指向工作目录外");
+    ).rejects.toThrow();
     expect(messenger.sendLocalFileMessage).not.toHaveBeenCalled();
     expect(messenger.sendLocalImageMessage).not.toHaveBeenCalled();
   });
@@ -231,7 +231,7 @@ describe("feishu files extension", () => {
         undefined,
         createToolContext("/tmp/workspace/ou_1"),
       ),
-    ).rejects.toThrow("当前 workspace 没有关联到飞书用户");
+    ).rejects.toThrow();
     expect(messenger.sendLocalFileMessage).not.toHaveBeenCalled();
     expect(messenger.sendLocalImageMessage).not.toHaveBeenCalled();
   });

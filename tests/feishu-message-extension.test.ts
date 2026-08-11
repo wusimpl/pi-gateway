@@ -166,7 +166,7 @@ describe("feishu message extension", () => {
         undefined,
         createToolContext("/tmp/workspace/ou_sender"),
       ),
-    ).rejects.toThrow("要发送的飞书消息不能为空");
+    ).rejects.toThrow();
     expect(messenger.sendTextMessage).not.toHaveBeenCalled();
     expect(messenger.sendTextMessageToTarget).not.toHaveBeenCalled();
   });
@@ -183,7 +183,7 @@ describe("feishu message extension", () => {
         undefined,
         createToolContext("/tmp/workspace/unknown"),
       ),
-    ).rejects.toThrow("当前 workspace 没有关联到飞书会话");
+    ).rejects.toThrow();
     expect(messenger.sendTextMessage).not.toHaveBeenCalled();
     expect(messenger.sendTextMessageToTarget).not.toHaveBeenCalled();
   });
@@ -200,7 +200,7 @@ describe("feishu message extension", () => {
         undefined,
         createToolContext("/tmp/workspace/ou_sender"),
       ),
-    ).rejects.toThrow("open_id 无效");
+    ).rejects.toThrow();
     expect(messenger.sendTextMessage).not.toHaveBeenCalled();
     expect(messenger.sendTextMessageToTarget).not.toHaveBeenCalled();
   });

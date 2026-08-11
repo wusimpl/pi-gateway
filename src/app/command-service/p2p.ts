@@ -49,24 +49,29 @@ export function createP2PCommandHandler(deps: P2PCommandHandlerDeps) {
 
     const settings = await deps.readEffectiveP2PRoutingConfig();
     if (parsed.kind === "show") {
-      if (deps.selectCommandOption) {
-        const selection = await deps.selectCommandOption({
-          identity,
-          conversationTarget,
-          commandName: "p2p",
-          title: "私聊访问策略",
-          question: `当前策略：${settings.FEISHU_P2P_CHAT_POLICY}`,
-          placeholder: "选择策略",
-          options: [
-            { label: "允许所有人", value: "policy all" },
-            { label: "仅白名单", value: "policy whitelist" },
-          ],
-        });
-        if (selection.status !== "answered" || !selection.selected) return;
-        await handleP2PCommand(identity, { name: "p2p", args: selection.selected }, conversationTarget);
+      await deps.sendCommandReply(identity, conversationTarget, formatP2PSettingsReply(settings));
+      return;
+    }
+
+    if (parsed.kind === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开私聊访问设置，请使用 /p2p policy all|whitelist 直接修改。");
         return;
       }
-      await deps.sendCommandReply(identity, conversationTarget, formatP2PSettingsReply(settings));
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "p2p",
+        title: "私聊访问策略",
+        question: `当前策略：${settings.FEISHU_P2P_CHAT_POLICY}`,
+        placeholder: "选择策略",
+        options: [
+          { label: "允许所有人", value: "policy all" },
+          { label: "仅白名单", value: "policy whitelist" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleP2PCommand(identity, { name: "p2p", args: selection.selected }, conversationTarget);
       return;
     }
 

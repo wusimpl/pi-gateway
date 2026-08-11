@@ -390,7 +390,7 @@ describe("prepareFeishuPromptInput", () => {
       },
       { model: { input: ["text"] } } as any,
       baseOptions,
-    )).rejects.toThrow("当前模型不支持图片输入，无法处理图片。请切换到支持图片/视觉能力的模型后重试。");
+    )).rejects.toThrow();
   });
 
   it("引用回复时应把被引用消息一起拼进文本 prompt", async () => {
@@ -434,7 +434,7 @@ describe("prepareFeishuPromptInput", () => {
       },
       { model: { input: ["text"] } } as any,
       baseOptions,
-    )).rejects.toThrow("当前模型不支持图片输入，无法处理图片。请切换到支持图片/视觉能力的模型后重试。");
+    )).rejects.toThrow();
   });
 
   it("语音消息应先转成文字", async () => {

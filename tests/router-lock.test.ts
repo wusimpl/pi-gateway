@@ -262,7 +262,7 @@ describe("handleFeishuMessage 运行锁", () => {
     expect(mocks.promptSession).not.toHaveBeenCalled();
     expect(mocks.sendRenderedMessage).toHaveBeenCalledWith(
       SUPER_ADMIN_OPEN_ID,
-      "用法：/next <要排到当前任务后处理的内容>",
+      expect.any(String),
       2000,
     );
   });

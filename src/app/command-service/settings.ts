@@ -77,30 +77,6 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
     }
 
     if (parsed.kind === "show") {
-      if (deps.selectCommandOption) {
-        const currentThinkingLevel = userState.thinkingLevel ?? getCurrentThinkingLevel(sessionState.piSession);
-        const currentStreamingEnabled = userState.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false;
-        const selection = await deps.selectCommandOption({
-          identity,
-          conversationTarget,
-          commandName: "settings",
-          permissionArgs: "think high",
-          title: "当前会话设置",
-          question: `推理强度：${currentThinkingLevel}\n流式回复：${currentStreamingEnabled ? "on" : "off"}\n请选择要修改的设置。`,
-          placeholder: "选择设置",
-          options: [
-            ...(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const).map((level) => ({
-              label: `推理强度：${level}`,
-              value: `think ${level}`,
-            })),
-            { label: "流式回复：开启", value: "stream on" },
-            { label: "流式回复：关闭", value: "stream off" },
-          ],
-        });
-        if (selection.status !== "answered" || !selection.selected) return;
-        await handleSettingsCommand(identity, { name: "settings", args: selection.selected }, conversationTarget);
-        return;
-      }
       const reply = handleBridgeCommand(command, {
         openId,
         currentModel: getCurrentModelLabel(sessionState.piSession),
@@ -108,6 +84,35 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
         streamingEnabled: userState.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false,
       });
       await deps.sendCommandReply(identity, conversationTarget, reply);
+      return;
+    }
+
+    if (parsed.kind === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开当前会话设置，请使用 /settings think 或 /settings stream 直接修改。");
+        return;
+      }
+      const currentThinkingLevel = userState.thinkingLevel ?? getCurrentThinkingLevel(sessionState.piSession);
+      const currentStreamingEnabled = userState.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false;
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "settings",
+        permissionArgs: "think high",
+        title: "当前会话设置",
+        question: `推理强度：${currentThinkingLevel}\n流式回复：${currentStreamingEnabled ? "on" : "off"}\n请选择要修改的设置。`,
+        placeholder: "选择设置",
+        options: [
+          ...(["off", "minimal", "low", "medium", "high", "xhigh", "max"] as const).map((level) => ({
+            label: `推理强度：${level}`,
+            value: `think ${level}`,
+          })),
+          { label: "流式回复：开启", value: "stream on" },
+          { label: "流式回复：关闭", value: "stream off" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleSettingsCommand(identity, { name: "settings", args: selection.selected }, conversationTarget);
       return;
     }
 
@@ -153,7 +158,21 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       return;
     }
 
-    if (!command.args.trim() && deps.selectCommandOption) {
+    const argText = command.args.trim();
+    if (!argText) {
+      await deps.sendCommandReply(
+        identity,
+        conversationTarget,
+        `🎙️ 当前语音转写方式：${deps.runtimeConfig.getAudioTranscribeProvider()}\n\n修改：/stt edit`,
+      );
+      return;
+    }
+
+    if (argText.toLowerCase() === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开语音转写设置，请使用 /stt provider <名称> 直接修改。");
+        return;
+      }
       const selection = await deps.selectCommandOption({
         identity,
         conversationTarget,
@@ -206,7 +225,21 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       return;
     }
 
-    if (!command.args.trim() && deps.selectCommandOption) {
+    const argText = command.args.trim();
+    if (!argText) {
+      await deps.sendCommandReply(
+        identity,
+        conversationTarget,
+        `🌊 默认流式回复：${deps.runtimeConfig.getStreamingEnabled() ? "开启" : "关闭"}\n\n修改：/stream edit`,
+      );
+      return;
+    }
+
+    if (argText.toLowerCase() === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开流式回复设置，请使用 /stream on|off 直接修改。");
+        return;
+      }
       const selection = await deps.selectCommandOption({
         identity,
         conversationTarget,
@@ -250,7 +283,21 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
       return;
     }
 
-    if (!command.args.trim() && deps.selectCommandOption) {
+    const argText = command.args.trim();
+    if (!argText) {
+      await deps.sendCommandReply(
+        identity,
+        conversationTarget,
+        `😊 处理中表情反馈：${deps.runtimeConfig.getProcessingReactionType() ? "开启" : "关闭"}\n\n修改：/reaction edit`,
+      );
+      return;
+    }
+
+    if (argText.toLowerCase() === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开表情反馈设置，请使用 /reaction on|off 直接修改。");
+        return;
+      }
       const selection = await deps.selectCommandOption({
         identity,
         conversationTarget,

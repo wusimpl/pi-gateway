@@ -112,30 +112,6 @@ export function createGroupCommandHandler(deps: GroupCommandHandlerDeps) {
 
     const settings = await deps.readEffectiveGroupRoutingConfig(currentChatId);
     if (parsed.kind === "show") {
-      if (deps.selectCommandOption) {
-        const selection = await deps.selectCommandOption({
-          identity,
-          conversationTarget,
-          commandName: "group",
-          permissionArgs: "policy open",
-          title: "群聊设置",
-          question: `群聊开关：${settings.FEISHU_GROUP_CHAT_POLICY}\n触发方式：${settings.FEISHU_GROUP_MESSAGE_MODE}\n未触发消息：${settings.FEISHU_GROUP_UNMATCHED_MESSAGE_POLICY}`,
-          placeholder: "选择设置",
-          options: [
-            { label: "群聊开关：关闭", value: "policy disabled" },
-            { label: "群聊开关：白名单", value: "policy allowlist" },
-            { label: "群聊开关：开放", value: "policy open" },
-            { label: "触发方式：@机器人", value: "mode mention" },
-            { label: "触发方式：全部消息", value: "mode all" },
-            { label: "触发方式：关键词", value: "mode keyword" },
-            { label: "未触发消息：暂存", value: "unmatched capture" },
-            { label: "未触发消息：忽略", value: "unmatched ignore" },
-          ],
-        });
-        if (selection.status !== "answered" || !selection.selected) return;
-        await handleGroupCommand(identity, { name: "group", args: selection.selected }, conversationTarget);
-        return;
-      }
       await deps.sendCommandReply(
         identity,
         conversationTarget,
@@ -145,6 +121,35 @@ export function createGroupCommandHandler(deps: GroupCommandHandlerDeps) {
           undefined,
         ),
       );
+      return;
+    }
+
+    if (parsed.kind === "edit") {
+      if (!deps.selectCommandOption) {
+        await deps.sendTextReply(identity, conversationTarget, "这里不能打开群聊设置，请使用 /group policy|mode|unmatched 直接修改。");
+        return;
+      }
+      const selection = await deps.selectCommandOption({
+        identity,
+        conversationTarget,
+        commandName: "group",
+        permissionArgs: "policy open",
+        title: "群聊设置",
+        question: `群聊开关：${settings.FEISHU_GROUP_CHAT_POLICY}\n触发方式：${settings.FEISHU_GROUP_MESSAGE_MODE}\n未触发消息：${settings.FEISHU_GROUP_UNMATCHED_MESSAGE_POLICY}`,
+        placeholder: "选择设置",
+        options: [
+          { label: "群聊开关：关闭", value: "policy disabled" },
+          { label: "群聊开关：白名单", value: "policy allowlist" },
+          { label: "群聊开关：开放", value: "policy open" },
+          { label: "触发方式：@机器人", value: "mode mention" },
+          { label: "触发方式：全部消息", value: "mode all" },
+          { label: "触发方式：关键词", value: "mode keyword" },
+          { label: "未触发消息：暂存", value: "unmatched capture" },
+          { label: "未触发消息：忽略", value: "unmatched ignore" },
+        ],
+      });
+      if (selection.status !== "answered" || !selection.selected) return;
+      await handleGroupCommand(identity, { name: "group", args: selection.selected }, conversationTarget);
       return;
     }
 

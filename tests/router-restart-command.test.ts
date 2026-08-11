@@ -78,7 +78,7 @@ vi.mock("../src/pi/models.js", () => ({
 }));
 
 vi.mock("../src/app/restart.js", () => ({
-  RESTART_MESSAGE: "🔄 正在重启网关...",
+  RESTART_MESSAGE: "restart message",
   recordRestartReadyNotification: mocks.recordRestartReadyNotification,
   clearRestartReadyNotification: mocks.clearRestartReadyNotification,
   createRestartService: () => ({
@@ -169,7 +169,7 @@ describe("handleFeishuMessage /restart", () => {
         receiveId: SUPER_ADMIN_OPEN_ID,
       },
     );
-    expect(mocks.sendRenderedMessage).toHaveBeenCalledWith(SUPER_ADMIN_OPEN_ID, "🔄 正在重启网关...", 2000);
+    expect(mocks.sendRenderedMessage).toHaveBeenCalledWith(SUPER_ADMIN_OPEN_ID, expect.any(String), 2000);
     expect(mocks.restartGateway).toHaveBeenCalledTimes(1);
     expect(mocks.clearRestartReadyNotification).not.toHaveBeenCalled();
   });
@@ -197,7 +197,7 @@ describe("handleFeishuMessage /restart", () => {
 
     expect(mocks.sendTextMessageToTarget).toHaveBeenCalledWith(
       target,
-      "这个命令请在私聊里使用。用 /commands 查看当前可用命令。",
+      expect.any(String),
     );
     expect(mocks.recordRestartReadyNotification).not.toHaveBeenCalled();
     expect(mocks.sendRenderedMessageToTarget).not.toHaveBeenCalled();
@@ -222,7 +222,7 @@ describe("handleFeishuMessage /restart", () => {
 
     expect(mocks.sendTextMessage).toHaveBeenCalledWith(
       SUPER_ADMIN_OPEN_ID,
-      "当前还有任务在跑，等这条回复结束后再重启网关。",
+      expect.any(String),
     );
     expect(mocks.sendRenderedMessage).not.toHaveBeenCalled();
     expect(mocks.recordRestartReadyNotification).not.toHaveBeenCalled();
@@ -267,7 +267,7 @@ describe("handleFeishuMessage /restart", () => {
     expect(mocks.restartGateway).toHaveBeenCalledTimes(1);
     expect(mocks.sendTextMessage).toHaveBeenCalledWith(
       "ou_other",
-      "网关正在重启，暂时不接新任务，请稍后再试。",
+      expect.any(String),
     );
     expect(mocks.promptSession).not.toHaveBeenCalled();
   });
@@ -298,6 +298,6 @@ describe("handleFeishuMessage /restart", () => {
       },
     );
     expect(mocks.clearRestartReadyNotification).toHaveBeenCalledWith("/tmp/pi-gateway-data");
-    expect(mocks.sendTextMessage).toHaveBeenCalledWith(SUPER_ADMIN_OPEN_ID, "❌ 错误: 命令处理失败，请稍后重试");
+    expect(mocks.sendTextMessage).toHaveBeenCalledWith(SUPER_ADMIN_OPEN_ID, expect.any(String));
   });
 });

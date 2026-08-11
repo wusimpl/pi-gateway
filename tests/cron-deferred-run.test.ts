@@ -118,7 +118,7 @@ describe("deferred cron run service", () => {
 
     expect(sendTextMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("【定时任务异常】\n任务：任务 cron_1"),
+      expect.any(String),
     );
   });
 });

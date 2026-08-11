@@ -34,12 +34,17 @@ export function parseToolsArgs(
   args: string,
 ):
   | { action: "show"; error?: undefined }
+  | { action: "edit"; error?: undefined }
   | { action: "reset"; error?: undefined }
   | { action: "on" | "off" | "set"; toolNames: string[]; error?: undefined }
   | { action?: undefined; toolNames?: undefined; error: string } {
   const trimmed = args.trim();
   if (!trimmed) {
     return { action: "show" };
+  }
+
+  if (trimmed === "edit") {
+    return { action: "edit" };
   }
 
   if (trimmed === "reset") {
@@ -49,16 +54,17 @@ export function parseToolsArgs(
   const [action, ...toolNames] = trimmed.split(/\s+/).filter(Boolean);
   if (action === "on" || action === "off" || action === "set") {
     if (toolNames.length === 0) {
-      return { error: "用法：/tools\n/tools on <tool...>\n/tools off <tool...>\n/tools set <tool...>\n/tools reset" };
+      return { error: "用法：/tools\n/tools edit\n/tools on <tool...>\n/tools off <tool...>\n/tools set <tool...>\n/tools reset" };
     }
     return { action, toolNames };
   }
 
-  return { error: "用法：/tools\n/tools on <tool...>\n/tools off <tool...>\n/tools set <tool...>\n/tools reset" };
+  return { error: "用法：/tools\n/tools edit\n/tools on <tool...>\n/tools off <tool...>\n/tools set <tool...>\n/tools reset" };
 }
 
 type ParsedP2PCommand =
   | { kind: "show"; error?: undefined }
+  | { kind: "edit"; error?: undefined }
   | { kind: "set-policy"; policy: P2PChatPolicy; error?: undefined }
   | { kind: "show-allowlist"; error?: undefined }
   | { kind: "edit-allowlist"; action: "add" | "remove"; openIds: string[]; error?: undefined }
@@ -68,6 +74,10 @@ export function parseP2PArgs(args: string): ParsedP2PCommand {
   const trimmed = args.trim();
   if (!trimmed) {
     return { kind: "show" };
+  }
+
+  if (trimmed.toLowerCase() === "edit") {
+    return { kind: "edit" };
   }
 
   const policyMatched = trimmed.match(/^policy\s+(all|whitelist)$/i);
@@ -101,6 +111,7 @@ export function parseP2PArgs(args: string): ParsedP2PCommand {
 function formatP2PUsage(): string {
   return [
     "用法：/p2p",
+    "/p2p edit",
     "/p2p policy all|whitelist",
     "/p2p allowlist show",
     "/p2p allowlist add <open_id...>",
@@ -111,6 +122,7 @@ function formatP2PUsage(): string {
 
 type ParsedGroupCommand =
   | { kind: "show"; error?: undefined }
+  | { kind: "edit"; error?: undefined }
   | { kind: "set-policy"; policy: GroupChatPolicy; error?: undefined }
   | { kind: "set-mode"; mode: GroupMessageMode; error?: undefined }
   | { kind: "set-unmatched"; policy: GroupUnmatchedMessagePolicy; error?: undefined }
@@ -130,6 +142,10 @@ export function parseGroupArgs(
   const trimmed = args.trim();
   if (!trimmed) {
     return { kind: "show" };
+  }
+
+  if (trimmed.toLowerCase() === "edit") {
+    return { kind: "edit" };
   }
 
   const policyMatched = trimmed.match(/^policy\s+(disabled|allowlist|open)$/i);
@@ -224,6 +240,7 @@ function normalizeGroupKeyword(raw: string): string {
 function formatGroupUsage(): string {
   return [
     "用法：/group",
+    "/group edit",
     "/group policy disabled|allowlist|open",
     "/group mode mention|all|keyword",
     "/group unmatched capture|ignore",
@@ -247,6 +264,7 @@ export function parseSettingsArgs(
   args: string,
 ):
   | { kind: "show"; error?: undefined }
+  | { kind: "edit"; error?: undefined }
   | { kind: "select-think"; error?: undefined }
   | { kind: "think"; level: ThinkingLevel; error?: undefined }
   | { kind: "stream"; enabled: boolean; error?: undefined }
@@ -254,6 +272,10 @@ export function parseSettingsArgs(
   const trimmed = args.trim();
   if (!trimmed) {
     return { kind: "show" };
+  }
+
+  if (trimmed.toLowerCase() === "edit") {
+    return { kind: "edit" };
   }
 
   if (trimmed.toLowerCase() === "think") {
@@ -272,7 +294,7 @@ export function parseSettingsArgs(
 
   return {
     error:
-      "用法：/settings\n/settings think off|minimal|low|medium|high|xhigh|max\n/settings stream on|off",
+      "用法：/settings\n/settings edit\n/settings think off|minimal|low|medium|high|xhigh|max\n/settings stream on|off",
   };
 }
 
@@ -283,12 +305,17 @@ export function parseToolCallsArgs(
   args: string,
 ):
   | { kind: "show"; error?: undefined }
+  | { kind: "edit"; error?: undefined }
   | { kind: "set-mode"; mode: ToolCallsDisplayMode; error?: undefined }
   | { kind: "set-count"; count: number; error?: undefined }
   | { kind?: undefined; mode?: undefined; count?: undefined; error: string } {
   const normalized = args.trim().toLowerCase();
   if (!normalized) {
     return { kind: "show" };
+  }
+
+  if (normalized === "edit") {
+    return { kind: "edit" };
   }
 
   if (normalized === "off" || normalized === "name" || normalized === "focus" || normalized === "full") {
@@ -304,7 +331,7 @@ export function parseToolCallsArgs(
   }
 
   return {
-    error: "用法：/toolcalls、/toolcalls off|name|focus|full，或 /toolcalls count <1-20>。",
+    error: "用法：/toolcalls、/toolcalls edit、/toolcalls off|name|focus|full，或 /toolcalls count <1-20>。",
   };
 }
 
@@ -312,6 +339,7 @@ export function parseSkillFolderArgs(
   args: string,
 ):
   | { kind: "show"; error?: undefined }
+  | { kind: "edit"; error?: undefined }
   | { kind: "set"; enabled: boolean; error?: undefined }
   | { kind?: undefined; enabled?: undefined; error: string } {
   const normalized = args.trim().toLowerCase();
@@ -319,11 +347,15 @@ export function parseSkillFolderArgs(
     return { kind: "show" };
   }
 
+  if (normalized === "edit") {
+    return { kind: "edit" };
+  }
+
   if (normalized === "on" || normalized === "off") {
     return { kind: "set", enabled: normalized === "on" };
   }
 
-  return { error: "用法：/skill-folder、/skill-folder on 或 /skill-folder off。" };
+  return { error: "用法：/skill-folder、/skill-folder edit、/skill-folder on 或 /skill-folder off。" };
 }
 
 export function parseSttProviderArgs(

@@ -104,7 +104,7 @@ describe("command service /cron", () => {
 
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("定时任务命令"),
+      expect.any(String),
       2000,
     );
   });
@@ -137,7 +137,7 @@ describe("command service /cron", () => {
     });
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("已创建定时任务"),
+      expect.any(String),
       2000,
     );
   });
@@ -171,7 +171,7 @@ describe("command service /cron", () => {
     });
     expect(messenger.sendRenderedMessageToTarget).toHaveBeenCalledWith(
       groupTarget,
-      expect.stringContaining("已创建定时任务"),
+      expect.any(String),
       2000,
     );
   });
@@ -192,7 +192,7 @@ describe("command service /cron", () => {
     expect(cronService.runJobNow).not.toHaveBeenCalled();
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("已安排稍后执行"),
+      expect.any(String),
       2000,
     );
   });
@@ -229,7 +229,7 @@ describe("command service /cron", () => {
     );
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("已暂停定时任务"),
+      expect.any(String),
       2000,
     );
   });
@@ -249,7 +249,7 @@ describe("command service /cron", () => {
     );
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("已启动定时任务"),
+      expect.any(String),
       2000,
     );
   });

@@ -43,12 +43,15 @@ describe("canRunBridgeCommand", () => {
 
   it("群聊普通成员只能执行低风险命令", async () => {
     await expect(canRunBridgeCommand(identity, { name: "tools", args: "" }, groupTarget)).resolves.toBe(true);
+    await expect(canRunBridgeCommand(identity, { name: "tools", args: "edit" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "tools", args: "on read" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "skill-folder", args: "" }, groupTarget)).resolves.toBe(true);
     await expect(canRunBridgeCommand(identity, { name: "skill-folder", args: "on" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "model", args: "" }, groupTarget)).resolves.toBe(true);
+    await expect(canRunBridgeCommand(identity, { name: "model", args: "edit" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "model", args: "2" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "route", args: "" }, groupTarget)).resolves.toBe(true);
+    await expect(canRunBridgeCommand(identity, { name: "route", args: "edit" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "route", args: "on" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "new", args: "" }, groupTarget)).resolves.toBe(false);
     await expect(canRunBridgeCommand(identity, { name: "stop", args: "" }, groupTarget)).resolves.toBe(true);

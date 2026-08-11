@@ -431,7 +431,7 @@ function formatToolsReply(tools: BridgeToolStatus[]): string {
     "| --- | --- |",
     ...toolRows,
     "",
-    "查看：/tools",
+    "打开管理：/tools edit",
     "启用：/tools on <tool...>",
     "禁用：/tools off <tool...>",
     "设为指定集合：/tools set <tool...>",

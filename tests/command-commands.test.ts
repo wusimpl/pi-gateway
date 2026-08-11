@@ -67,15 +67,15 @@ describe("/commands", () => {
       { name: "commands", args: "" },
     );
 
-    const reply = messenger.sendRenderedMessage.mock.calls[0]?.[1] as string;
-    expect(reply).toContain("当前可用命令（私聊）");
-    expect(reply).toContain("/commands");
-    expect(reply).toContain("/new");
-    expect(reply).toContain("/tools — 查看工具状态");
-    expect(reply).toContain("/tools on|off|set|reset");
-    expect(reply).not.toContain("/restart");
-    expect(reply).not.toContain("/p2p");
-    expect(reply).not.toContain("/stt");
+    const commands = extractCommands(messenger.sendRenderedMessage.mock.calls[0]?.[1]);
+    expect(commands).toContain("/commands");
+    expect(commands).toContain("/new");
+    expect(commands).toContain("/tools");
+    expect(commands).toContain("/tools edit");
+    expect(commands).toContain("/tools on|off|set|reset");
+    expect(commands).not.toContain("/restart");
+    expect(commands).not.toContain("/p2p");
+    expect(commands).not.toContain("/stt");
   });
 
   it("私聊 super admin 能看到管理命令", async () => {
@@ -86,11 +86,12 @@ describe("/commands", () => {
       { name: "commands", args: "" },
     );
 
-    const reply = messenger.sendRenderedMessage.mock.calls[0]?.[1] as string;
-    expect(reply).toContain("当前可用命令（私聊）");
-    expect(reply).toContain("/restart");
-    expect(reply).toContain("/p2p");
-    expect(reply).toContain("/tools on|off|set|reset");
+    const commands = extractCommands(messenger.sendRenderedMessage.mock.calls[0]?.[1]);
+    expect(commands).toContain("/restart");
+    expect(commands).toContain("/p2p");
+    expect(commands).toContain("/stt");
+    expect(commands).toContain("/stt edit");
+    expect(commands).toContain("/tools on|off|set|reset");
   });
 
   it("群聊普通用户只看到群聊公开命令", async () => {
@@ -102,14 +103,16 @@ describe("/commands", () => {
       groupTarget,
     );
 
-    const reply = messenger.sendRenderedMessageToTarget.mock.calls[0]?.[1] as string;
-    expect(reply).toContain("当前可用命令（群聊）");
-    expect(reply).toContain("/commands");
-    expect(reply).toContain("/model — 查看模型配置和可用模型");
-    expect(reply).not.toContain("/new");
-    expect(reply).not.toContain("/model <序号或模型>");
-    expect(reply).not.toContain("/restart");
-    expect(reply).not.toContain("/group");
+    const commands = extractCommands(messenger.sendRenderedMessageToTarget.mock.calls[0]?.[1]);
+    expect(commands).toContain("/commands");
+    expect(commands).toContain("/model");
+    expect(commands).toContain("/tools");
+    expect(commands).not.toContain("/new");
+    expect(commands.some((command) => command.startsWith("/model <"))).toBe(false);
+    expect(commands).not.toContain("/model edit");
+    expect(commands).not.toContain("/tools edit");
+    expect(commands).not.toContain("/restart");
+    expect(commands).not.toContain("/group");
   });
 
   it("真实群主能看到群聊管理命令但看不到全局管理命令", async () => {
@@ -121,10 +124,19 @@ describe("/commands", () => {
       groupTarget,
     );
 
-    const reply = messenger.sendRenderedMessageToTarget.mock.calls[0]?.[1] as string;
-    expect(reply).toContain("/new");
-    expect(reply).toContain("/group");
-    expect(reply).not.toContain("/restart");
-    expect(reply).not.toContain("/p2p");
+    const commands = extractCommands(messenger.sendRenderedMessageToTarget.mock.calls[0]?.[1]);
+    expect(commands).toContain("/new");
+    expect(commands).toContain("/group");
+    expect(commands).toContain("/group edit");
+    expect(commands).not.toContain("/restart");
+    expect(commands).not.toContain("/p2p");
   });
 });
+
+function extractCommands(reply: unknown): string[] {
+  if (typeof reply !== "string") return [];
+  return reply
+    .split("\n")
+    .map((line) => line.split(" — ")[0].trim())
+    .filter((line) => line.startsWith("/"));
+}

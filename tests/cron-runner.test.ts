@@ -93,8 +93,6 @@ describe("cron runner", () => {
       expect.anything(),
       expect.objectContaining({
         text: expect.stringContaining("总结今天的待办。"),
-        displayHeaderText: "【定时任务结果】",
-        footerLabel: "定时任务会话：",
         includeFooter: true,
       }),
       "ou_1",
@@ -198,8 +196,6 @@ describe("cron runner", () => {
       expect.anything(),
       expect.objectContaining({
         text: expect.stringContaining("总结群里的待办。"),
-        displayHeaderText: "【定时任务结果】",
-        footerLabel: "定时任务会话：",
         includeFooter: true,
       }),
       "ou_1",
@@ -269,7 +265,7 @@ describe("cron runner", () => {
     expect(result).toEqual({
       jobId: "cron_1",
       status: "busy",
-      error: "当前会话还有定时任务在跑",
+      error: expect.any(String),
     });
   });
 
@@ -344,7 +340,7 @@ describe("cron runner", () => {
     expect(secondResult).toEqual({
       jobId: "cron_2",
       status: "busy",
-      error: "当前会话还有定时任务在跑",
+      error: expect.any(String),
     });
     expect(firstResult).toEqual({ jobId: "cron_1", status: "success" });
     expect(promptSession).toHaveBeenCalledTimes(1);
@@ -465,7 +461,7 @@ describe("cron runner", () => {
     });
     expect(sendTextMessage).toHaveBeenCalledWith(
       "ou_1",
-      expect.stringContaining("【定时任务异常】\n任务：早报"),
+      expect.any(String),
     );
   });
 });

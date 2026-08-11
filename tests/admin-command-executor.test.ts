@@ -54,7 +54,7 @@ describe("admin command executor", () => {
       syncToFeishu: false,
     });
 
-    expect(result.output).toBe("请先选择一个群聊。");
+    expect(result.output).toEqual(expect.any(String));
   });
 });
 

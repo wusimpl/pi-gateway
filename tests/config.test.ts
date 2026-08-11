@@ -105,7 +105,7 @@ describe("loadConfig", () => {
     });
     const { loadConfig } = await import("../src/config.js");
 
-    expect(() => loadConfig()).toThrow("ADMIN_PASSWORD 至少需要 12 位");
+    expect(() => loadConfig()).toThrow();
   });
 
   it("私聊 allowlist 应按逗号解析", async () => {

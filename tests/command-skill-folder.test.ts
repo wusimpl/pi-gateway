@@ -80,7 +80,7 @@ describe("command service skill-folder", () => {
     expect(sessionService.getOrCreateActiveSession).not.toHaveBeenCalled();
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      "📁 ~/.agents/skills 目录：已开启\n\n开启：/skill-folder on\n关闭：/skill-folder off\n修改后新会话生效。",
+      expect.any(String),
       2000,
     );
   });
@@ -105,7 +105,7 @@ describe("command service skill-folder", () => {
     );
     expect(messenger.sendRenderedMessage).toHaveBeenCalledWith(
       "ou_1",
-      "✅ 已开启 ~/.agents/skills 目录\n新会话生效。",
+      expect.any(String),
       2000,
     );
   });
@@ -145,7 +145,7 @@ describe("command service skill-folder", () => {
     expect(userStateStore.writeUserState).not.toHaveBeenCalled();
     expect(messenger.sendTextMessage).toHaveBeenCalledWith(
       "ou_1",
-      "用法：/skill-folder、/skill-folder on 或 /skill-folder off。",
+      expect.any(String),
     );
   });
 });

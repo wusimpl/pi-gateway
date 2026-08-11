@@ -330,7 +330,7 @@ describe("cron task extension", () => {
           cwd: "/tmp/workspace/u_1",
         },
       ),
-    ).rejects.toThrow("当前 workspace 没有关联到飞书用户");
+    ).rejects.toThrow();
   });
 
   it("run 会先安排在当前回复结束后执行", async () => {

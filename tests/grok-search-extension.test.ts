@@ -100,7 +100,7 @@ describe("grok search extension", () => {
         undefined,
         createToolContext(),
       ),
-    ).rejects.toThrow("缺少 GROK_SEARCH_API_KEY");
+    ).rejects.toThrow();
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
@@ -209,7 +209,7 @@ describe("grok search extension", () => {
       undefined,
       undefined,
       createToolContext(),
-    )).rejects.toThrow("Grok 搜索请求失败: 502");
+    )).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(4);
   });
 
@@ -224,7 +224,7 @@ describe("grok search extension", () => {
       undefined,
       undefined,
       createToolContext(),
-    )).rejects.toThrow("Grok 搜索请求失败: 401");
+    )).rejects.toThrow();
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 

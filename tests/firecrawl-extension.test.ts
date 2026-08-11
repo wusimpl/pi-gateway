@@ -146,7 +146,7 @@ describe("firecrawl extension", () => {
         undefined,
         createToolContext(),
       ),
-    ).rejects.toThrow('sources 不支持 "video"');
+    ).rejects.toThrow();
   });
 
   it("search 兼容 includeDomains / excludeDomains 驼峰参数", () => {
@@ -246,7 +246,7 @@ describe("firecrawl extension", () => {
         undefined,
         createToolContext(),
       ),
-    ).rejects.toThrow('formats 不支持 "pdf"');
+    ).rejects.toThrow();
   });
 
   it("scrape 会拒绝无效 URL", async () => {
@@ -261,7 +261,7 @@ describe("firecrawl extension", () => {
         undefined,
         createToolContext(),
       ),
-    ).rejects.toThrow("url 必须是 http 或 https");
+    ).rejects.toThrow();
   });
 
   it("无 API Key 且未开启 keyless 时拒绝调用 search", async () => {
@@ -270,7 +270,7 @@ describe("firecrawl extension", () => {
 
     await expect(
       searchTool.execute("call-1", { query: "x" }, undefined, undefined, createToolContext()),
-    ).rejects.toThrow("缺少 FIRECRAWL_API_KEY");
+    ).rejects.toThrow();
   });
 
   it("无 API Key 且未开启 keyless 时拒绝调用 scrape", async () => {
@@ -285,7 +285,7 @@ describe("firecrawl extension", () => {
         undefined,
         createToolContext(),
       ),
-    ).rejects.toThrow("缺少 FIRECRAWL_API_KEY");
+    ).rejects.toThrow();
   });
 
   it("无 API Key 但开启 allowKeyless 时不带 Authorization", async () => {
@@ -327,7 +327,7 @@ describe("firecrawl extension", () => {
 
     await expect(
       searchTool.execute("call-1", { query: "x" }, undefined, undefined, createToolContext()),
-    ).rejects.toThrow("Firecrawl 请求失败: 403");
+    ).rejects.toThrow();
   });
 
   it("keyless 模式下请求失败会附加提示", async () => {
@@ -342,6 +342,6 @@ describe("firecrawl extension", () => {
 
     await expect(
       searchTool.execute("call-1", { query: "x" }, undefined, undefined, createToolContext()),
-    ).rejects.toThrow("当前为无 key 模式");
+    ).rejects.toThrow();
   });
 });

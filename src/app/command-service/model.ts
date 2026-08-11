@@ -59,11 +59,19 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
       return;
     }
 
-    if (!argText || argText.toLowerCase() === "status") {
+    if (!argText || argText.toLowerCase() === "status" || argText.toLowerCase() === "edit") {
       const sessionState = await deps.getActiveSession(identity, conversationTarget);
       const userState = await deps.readTargetState(identity, conversationTarget);
       const availableModels = await deps.listAvailableModels();
-      if (!argText && deps.selectCommandOption && availableModels.length > 0) {
+      if (argText.toLowerCase() === "edit") {
+        if (!deps.selectCommandOption) {
+          await deps.sendTextReply(identity, conversationTarget, "这里不能打开模型设置，请使用 /model router|light|heavy <模型> 直接修改。");
+          return;
+        }
+        if (availableModels.length === 0) {
+          await deps.sendTextReply(identity, conversationTarget, "当前没有可用模型。");
+          return;
+        }
         const slotSelection = await deps.selectCommandOption({
           identity,
           conversationTarget,
@@ -239,10 +247,14 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
   ): Promise<void> {
     const openId = identity.openId;
     const argText = command.args.trim();
-    if (!argText || argText.toLowerCase() === "status") {
+    if (!argText || argText.toLowerCase() === "status" || argText.toLowerCase() === "edit") {
       const sessionState = await deps.getActiveSession(identity, conversationTarget);
       const userState = await deps.readTargetState(identity, conversationTarget);
-      if (!argText && deps.selectCommandOption) {
+      if (argText.toLowerCase() === "edit") {
+        if (!deps.selectCommandOption) {
+          await deps.sendTextReply(identity, conversationTarget, "这里不能打开模型路由设置，请使用 /route on|off 直接修改。");
+          return;
+        }
         const selection = await deps.selectCommandOption({
           identity,
           conversationTarget,

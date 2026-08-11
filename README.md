@@ -350,7 +350,7 @@ http://127.0.0.1:8787/admin/
 
 所有网关命令都以 `/` 开头。发送 `/commands` 可以查看当前会话中你有权限使用的命令。
 
-在飞书会话中，直接发送 `/model`、`/route`、`/settings`、`/tools`、`/toolcalls`、`/skill-folder`、`/stt`、`/stream`、`/reaction`、`/group` 或 `/p2p`，会打开对应的下拉选择卡片；原有带参数写法继续兼容。`/sessions` 保持原有文本列表与 `/resume` 操作方式。
+在飞书会话中，不带参数的设置类命令只查看当前状态；加上 `edit` 会打开对应的下拉选择卡片。原有带参数写法继续兼容。
 
 ### 会话
 
@@ -369,12 +369,14 @@ http://127.0.0.1:8787/admin/
 | 命令 | 说明 |
 | --- | --- |
 | `/model` | 查看模型配置和可用模型 |
+| `/model edit` | 用下拉框设置模型 |
 | `/model <provider>` | 按 provider 筛选可用模型 |
 | `/model <序号或provider/model>` | 设置 heavy 主模型 |
 | `/model router <序号或provider/model>` | 设置路由分类模型 |
 | `/model light <序号或provider/model>` | 设置轻量模型 |
 | `/model heavy <序号或provider/model>` | 设置重型模型 |
 | `/route` | 查看模型路由状态 |
+| `/route edit` | 用下拉框设置模型路由 |
 | `/route on` | 开启模型路由，要求 router/light/heavy 都已配置 |
 | `/route off` | 关闭模型路由 |
 | `/settings think off|minimal|low|medium|high|xhigh` | 设置推理强度 |
@@ -392,18 +394,22 @@ http://127.0.0.1:8787/admin/
 | 命令 | 说明 |
 | --- | --- |
 | `/settings` | 查看当前设置 |
+| `/settings edit` | 用下拉框修改当前设置 |
 | `/settings stream on|off` | 设置当前目标是否流式回复 |
 | `/toolcalls` | 查看工具调用展示方式 |
+| `/toolcalls edit` | 用下拉框修改工具调用展示方式 |
 | `/toolcalls off` | 关闭工具调用展示 |
 | `/toolcalls name` | 只展示工具名 |
 | `/toolcalls focus` | 聚焦展示工具进度 |
 | `/toolcalls full` | 展示较完整工具调用详情 |
 | `/tools` | 查看当前 session 可用工具和启用状态 |
+| `/tools edit` | 用下拉框管理工具 |
 | `/tools on <tool...>` | 启用工具 |
 | `/tools off <tool...>` | 禁用工具 |
 | `/tools set <tool...>` | 只保留指定工具 |
 | `/tools reset` | 恢复默认工具集合 |
 | `/skill-folder` | 查看私有技能目录开关 |
+| `/skill-folder edit` | 用下拉框修改私有技能目录开关 |
 | `/skill-folder on|off` | 控制新会话是否加载 `~/.agents/skills` |
 
 ### 运行控制
@@ -420,11 +426,14 @@ http://127.0.0.1:8787/admin/
 
 | 命令 | 说明 |
 | --- | --- |
-| `/stt` | 用下拉框切换语音转写方式；仅 super admin 私聊可用 |
+| `/stt` | 查看语音转写方式；仅 super admin 私聊可用 |
+| `/stt edit` | 用下拉框切换语音转写方式；仅 super admin 私聊可用 |
 | `/stt provider whisper|sensevoice|doubao` | 直接切换语音转写方式；仅 super admin 私聊可用 |
-| `/stream` | 用下拉框设置全局默认流式回复；仅 super admin 私聊可用 |
+| `/stream` | 查看全局默认流式回复状态；仅 super admin 私聊可用 |
+| `/stream edit` | 用下拉框设置全局默认流式回复；仅 super admin 私聊可用 |
 | `/stream on|off` | 直接设置全局默认流式回复；仅 super admin 私聊可用 |
-| `/reaction` | 用下拉框开关处理中 reaction；仅 super admin 私聊可用 |
+| `/reaction` | 查看处理中 reaction 状态；仅 super admin 私聊可用 |
+| `/reaction edit` | 用下拉框开关处理中 reaction；仅 super admin 私聊可用 |
 | `/reaction on|off` | 直接开关处理中 reaction；仅 super admin 私聊可用 |
 
 ### 私聊访问控制
@@ -432,6 +441,7 @@ http://127.0.0.1:8787/admin/
 | 命令 | 说明 |
 | --- | --- |
 | `/p2p` | 查看私聊策略 |
+| `/p2p edit` | 用下拉框修改私聊策略 |
 | `/p2p policy all|whitelist` | 切换私聊策略 |
 | `/p2p allowlist show` | 查看私聊白名单 |
 | `/p2p allowlist add <open_id...>` | 加入私聊白名单 |
@@ -446,6 +456,7 @@ http://127.0.0.1:8787/admin/
 | 命令 | 说明 |
 | --- | --- |
 | `/group` | 查看当前群聊设置 |
+| `/group edit` | 用下拉框修改当前群聊设置 |
 | `/group policy disabled|allowlist|open` | 设置当前群聊开关 |
 | `/group mode mention|all|keyword` | 设置当前群聊触发方式 |
 | `/group keywords show` | 查看关键词 |

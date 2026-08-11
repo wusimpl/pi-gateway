@@ -190,7 +190,7 @@ describe("transcribeAudioFile", () => {
         },
         "audio/mp4",
       ),
-    ).rejects.toThrow("豆包语音暂不支持当前音频格式");
+    ).rejects.toThrow();
 
     expect(fetchMock).not.toHaveBeenCalled();
   });

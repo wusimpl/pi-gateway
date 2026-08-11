@@ -341,9 +341,9 @@ describe("admin sessions page", () => {
           activeSessionId: "sess_1",
           piSession: {
             getAllTools: vi.fn(() => [
-              { name: "read", description: "读取文件" },
+              { name: "read", description: "read description" },
               { name: "bash" },
-              { name: "edit", description: "修改文件" },
+              { name: "edit", description: "edit description" },
             ]),
             getActiveToolNames: vi.fn(() => ["read", "edit", "missing"]),
             setActiveToolsByName: vi.fn(),
@@ -361,9 +361,9 @@ describe("admin sessions page", () => {
       supported: true,
       enabledCount: 2,
       tools: [
-        { name: "read", description: "读取文件", enabled: true },
+        { name: "read", description: "read description", enabled: true },
         { name: "bash", enabled: false },
-        { name: "edit", description: "修改文件", enabled: true },
+        { name: "edit", description: "edit description", enabled: true },
       ],
     });
   });

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
+import { SUPER_ADMIN_OPEN_ID } from "../src/app/access-control.js";
 import { createCommandService } from "../src/app/command-service.js";
 import { createRuntimeConfigStore } from "../src/app/runtime-config.js";
 
@@ -67,7 +68,7 @@ function createDeps(selections: Array<{ selected?: string; selectedValues?: stri
     runtimeConfig: createRuntimeConfigStore({ STREAMING_ENABLED: true }),
     selectCommandOption,
   });
-  return { service, selectCommandOption, setModel, userStateStore, piSession };
+  return { service, selectCommandOption, setModel, userStateStore, piSession, messenger };
 }
 
 describe("command dropdowns", () => {
@@ -81,7 +82,6 @@ describe("command dropdowns", () => {
 
     expect(deps.selectCommandOption).toHaveBeenCalledWith(expect.objectContaining({
       commandName: "settings",
-      title: "推理强度",
       options: expect.arrayContaining([
         { label: "off", value: "think off" },
         { label: "high", value: "think high" },
@@ -95,12 +95,12 @@ describe("command dropdowns", () => {
     );
   });
 
-  it("/model 依次选择槽位和模型，并沿用原命令执行逻辑", async () => {
+  it("/model edit 依次选择槽位和模型，并沿用原命令执行逻辑", async () => {
     const deps = createDeps([{ selected: "heavy" }, { selected: "cpa/new" }]);
 
     await deps.service.handleBridgeCommand(
       { openId: "ou_1" },
-      { name: "model", args: "" },
+      { name: "model", args: "edit" },
     );
 
     expect(deps.selectCommandOption).toHaveBeenCalledTimes(2);
@@ -113,12 +113,12 @@ describe("command dropdowns", () => {
     );
   });
 
-  it("/tools 通过操作下拉和多选下拉修改工具", async () => {
+  it("/tools edit 通过操作下拉和多选下拉修改工具", async () => {
     const deps = createDeps([{ selected: "on" }, { selectedValues: ["firecrawl_search"] }]);
 
     await deps.service.handleBridgeCommand(
       { openId: "ou_1" },
-      { name: "tools", args: "" },
+      { name: "tools", args: "edit" },
     );
 
     expect(deps.selectCommandOption).toHaveBeenNthCalledWith(
@@ -128,7 +128,7 @@ describe("command dropdowns", () => {
     expect(deps.piSession.setActiveToolsByName).toHaveBeenCalledWith(["read", "firecrawl_search"]);
   });
 
-  it("群聊普通成员不能打开具有写权限的设置下拉", async () => {
+  it("群聊普通成员查看设置时不会进入修改流程", async () => {
     const deps = createDeps([{ selected: "on" }]);
     const target = {
       kind: "group" as const,
@@ -141,6 +141,69 @@ describe("command dropdowns", () => {
     await deps.service.handleBridgeCommand(
       { openId: "ou_member" },
       { name: "route", args: "" },
+      target,
+    );
+
+    expect(deps.selectCommandOption).not.toHaveBeenCalled();
+    expect(deps.messenger.sendRenderedMessage).toHaveBeenCalledWith(
+      "ou_member",
+      expect.any(String),
+      2000,
+    );
+    expect(deps.messenger.sendTextMessage).not.toHaveBeenCalled();
+  });
+
+  it("有选择卡片能力时，无参数 /tools 仍只返回工具列表", async () => {
+    const deps = createDeps([]);
+
+    await deps.service.handleBridgeCommand(
+      { openId: "ou_1" },
+      { name: "tools", args: "" },
+    );
+
+    expect(deps.selectCommandOption).not.toHaveBeenCalled();
+    expect(deps.piSession.setActiveToolsByName).not.toHaveBeenCalled();
+    expect(deps.messenger.sendRenderedMessage).toHaveBeenCalledWith(
+      "ou_1",
+      expect.any(String),
+      2000,
+    );
+  });
+
+  it.each([
+    ["route", "ou_1"],
+    ["settings", "ou_1"],
+    ["toolcalls", "ou_1"],
+    ["skill-folder", "ou_1"],
+    ["stt", SUPER_ADMIN_OPEN_ID],
+    ["stream", SUPER_ADMIN_OPEN_ID],
+    ["reaction", SUPER_ADMIN_OPEN_ID],
+    ["p2p", SUPER_ADMIN_OPEN_ID],
+  ] as const)("有选择卡片能力时，无参数 /%s 只查看当前状态", async (name, openId) => {
+    const deps = createDeps([]);
+
+    await deps.service.handleBridgeCommand(
+      { openId },
+      { name, args: "" },
+    );
+
+    expect(deps.selectCommandOption).not.toHaveBeenCalled();
+    expect(deps.userStateStore.writeUserState).not.toHaveBeenCalled();
+  });
+
+  it("有选择卡片能力时，无参数 /group 只查看当前设置", async () => {
+    const deps = createDeps([]);
+    const target = {
+      kind: "group" as const,
+      key: "oc_1",
+      receiveIdType: "chat_id" as const,
+      receiveId: "oc_1",
+      chatId: "oc_1",
+    };
+
+    await deps.service.handleBridgeCommand(
+      { openId: "ou_owner" },
+      { name: "group", args: "" },
       target,
     );
 
