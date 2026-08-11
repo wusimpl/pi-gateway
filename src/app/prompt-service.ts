@@ -206,6 +206,8 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
 
     try {
       const { activeSessionId, piSession } = await getActiveSession(identity, conversationTarget);
+      const promptIdentity = await enrichGroupSenderIdentity(identity, conversationTarget);
+      recordVisibleUserText(piSession, message, promptIdentity);
       const userState = await readTargetState(identity, conversationTarget);
       applyUserPromptPreferences(piSession, userState);
       const stoppedBeforePrompt = await deps.runtimeState.setAbortHandler(
@@ -220,7 +222,6 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         return;
       }
 
-      const promptIdentity = await enrichGroupSenderIdentity(identity, conversationTarget);
       const messageWithSenderNames = await enrichUnmatchedContextSenderIdentities(message, conversationTarget);
       const enrichedMessage = await attachQuotedMessage(messageWithSenderNames, quotedMessageStore, readQuotedMessage);
       const routingLogContext = {
@@ -269,10 +270,6 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         promptIdentity,
         conversationTarget,
       );
-      const visibleUserText = getVisibleUserText(message);
-      if (visibleUserText) {
-        deps.memoryService?.recordVisibleUserText(piSession, visibleUserText, promptIdentity);
-      }
       if (deps.runtimeState.isStopRequested(conversationKey, messageId)) {
         logger.info("prompt 输入准备完成前收到停止请求，已跳过 prompt", { openId, conversationKey, messageId });
         return;
@@ -367,6 +364,7 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
     let promptText: string;
     try {
       const promptIdentity = await enrichGroupSenderIdentity(identity, conversationTarget);
+      recordVisibleUserText(piSession, message, promptIdentity);
       const messageWithSenderNames = await enrichUnmatchedContextSenderIdentities(message, conversationTarget);
       const enrichedMessage = await attachQuotedMessage(messageWithSenderNames, quotedMessageStore, readQuotedMessage);
       const promptInput = addConversationPromptContext(
@@ -381,10 +379,6 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         await piSession.followUp(promptInput.text, promptInput.images);
       } else {
         await piSession.steer(promptInput.text, promptInput.images);
-      }
-      const visibleUserText = getVisibleUserText(message);
-      if (visibleUserText) {
-        deps.memoryService?.recordVisibleUserText(piSession, visibleUserText, promptIdentity);
       }
       const queuedPromptText = readLastQueuedPromptText(piSession, behavior) ?? promptText;
 
@@ -453,6 +447,17 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
         error: String(error),
       });
       return identity;
+    }
+  }
+
+  function recordVisibleUserText(
+    session: Awaited<ReturnType<SessionService["getOrCreateActiveSession"]>>["piSession"],
+    message: FeishuInboundMessage,
+    sender: UserIdentity,
+  ): void {
+    const text = getVisibleUserText(message);
+    if (text) {
+      deps.memoryService?.recordVisibleUserText(session, text, sender, message.messageId);
     }
   }
 

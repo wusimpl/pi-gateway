@@ -28,15 +28,17 @@ export const EMPTY_MEMORY_MARKDOWN = `# 持久化记忆
 const MEMORY_SECTIONS = ["人物信息", "长期目标", "偏好", "持续项目", "长期约束", "群聊共识"] as const;
 const MEMORY_MODEL_TIMEOUT_MS = 120_000;
 const SENSITIVE_PATTERNS = [
-  /\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|cookie|private[_ -]?key|secret)\b\s*[:=]/i,
-  /(?:密码|口令|验证码|访问令牌|刷新令牌|密钥|私钥|Cookie)\s*[:：=]/i,
+  /\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|cookie|private[_ -]?key|client[_ -]?secret|secret)\b\s*[:=：]\s*\S+/i,
+  /(?:密码|口令|验证码|访问令牌|刷新令牌|密钥|私钥|客户端密钥|Cookie)\s*[:：=]\s*\S+/i,
   /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/,
-  /\bBearer\s+[A-Za-z0-9._~+/-]+=*/i,
-  /\bsk-[A-Za-z0-9_-]{16,}\b/,
+  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/i,
+  /\b(?:sk|rk|pk|sess|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{16,}\b/i,
   /\bAKIA[0-9A-Z]{16}\b/,
   /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/,
+  /\b(?=[A-Za-z0-9_+/=-]{32,}\b)(?=[A-Za-z0-9_+/=-]*[A-Za-z])(?=[A-Za-z0-9_+/=-]*\d)[A-Za-z0-9_+/=-]+\b/,
   /\b(?:\d[ -]?){16,19}\b/,
   /\b\d{17}[\dXx]\b/,
+  /(?:诊断为|确诊|病历|病史|检查结果|检验结果|影像结果|处方|用药方案|治疗方案|手术记录|住院记录|出院记录|基因检测|精神病|传染病|肿瘤|癌症|艾滋|HIV|怀孕|流产|不孕|性病)\s*[:：]?\s*\S+/i,
 ];
 
 export interface MemorySessionLike {
@@ -66,6 +68,7 @@ export interface MemoryService {
     session: MemorySessionLike,
     text: string,
     identity?: { openId: string; name?: string },
+    messageId?: string,
   ): void;
   extractAndPersist(input: {
     session: MemorySessionLike;
@@ -89,15 +92,28 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
     session: MemorySessionLike,
     text: string,
     identity?: { openId: string; name?: string },
+    messageId?: string,
   ): void {
     const normalized = text.trim();
     if (!normalized || normalized.startsWith("/")) {
       return;
     }
-    session.sessionManager?.appendCustomEntry?.(MEMORY_USER_TEXT_ENTRY_TYPE, {
+    const sessionManager = session.sessionManager;
+    if (
+      messageId
+      && sessionManager?.getBranch?.().some((entry) => (
+        entry.type === "custom"
+        && entry.customType === MEMORY_USER_TEXT_ENTRY_TYPE
+        && readCustomMessageId(entry.data) === messageId
+      ))
+    ) {
+      return;
+    }
+    sessionManager?.appendCustomEntry?.(MEMORY_USER_TEXT_ENTRY_TYPE, {
       text: normalized,
       openId: identity?.openId,
       name: identity?.name,
+      messageId,
     });
   }
 
@@ -216,6 +232,14 @@ export function collectMemoryConversation(session: MemorySessionLike): {
     conversationText: sections.join("\n\n"),
     compactionSummary: latestCompactionSummary,
   };
+}
+
+function readCustomMessageId(data: unknown): string | undefined {
+  if (!data || typeof data !== "object" || Array.isArray(data)) {
+    return undefined;
+  }
+  const messageId = (data as { messageId?: unknown }).messageId;
+  return typeof messageId === "string" && messageId.trim() ? messageId.trim() : undefined;
 }
 
 function readCustomVisibleText(data: unknown): { text: string; sender?: string } | undefined {

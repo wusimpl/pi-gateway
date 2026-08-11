@@ -23,13 +23,22 @@ import {
   parseModelProviderFilterArg,
   parseOnOffArgs,
 } from "./parsers.js";
-import type { CommandReplySender, TargetStateAccess } from "./types.js";
+import type {
+  CommandReplySender,
+  MemoryModelSelectionResult,
+  TargetStateAccess,
+} from "./types.js";
 
 interface ModelCommandHandlersDeps extends TargetStateAccess {
   listAvailableModels(): Promise<AvailableModelInfo[]>;
   findAvailableModel(rawRef: string): Promise<AvailableModelInfo | null>;
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
+  selectMemoryModel?: (input: {
+    identity: UserIdentity;
+    models: AvailableModelInfo[];
+    currentModel?: { provider: string; id: string };
+  }) => Promise<MemoryModelSelectionResult>;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
 }
@@ -148,21 +157,28 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
       throw new Error("MEMORY_SETTINGS_STORE_REQUIRED");
     }
 
-    const modelRef = argText.slice("memory".length).trim();
+    let modelRef = argText.slice("memory".length).trim();
     if (!modelRef) {
       const [settings, availableModels] = await Promise.all([
         deps.memorySettingsStore.readMemorySettings(),
         deps.listAvailableModels(),
       ]);
-      const lines = [
-        `当前记忆模型：${settings ? formatModelLabel(settings.model.provider, settings.model.id) : "未配置"}`,
-        "",
-        ...availableModels.map((model) => `${model.order}. ${model.label}`),
-        "",
-        "设置：/model memory <序号或provider/model>",
-      ];
-      await deps.sendCommandReply(identity, conversationTarget, lines.join("\n"));
-      return;
+      if (availableModels.length === 0) {
+        await deps.sendTextReply(identity, conversationTarget, "当前没有可用模型。");
+        return;
+      }
+      if (!deps.selectMemoryModel) {
+        throw new Error("MEMORY_MODEL_SELECTOR_REQUIRED");
+      }
+      const selection = await deps.selectMemoryModel({
+        identity,
+        models: availableModels,
+        currentModel: settings?.model,
+      });
+      if (selection.status !== "answered") {
+        return;
+      }
+      modelRef = selection.selected;
     }
 
     const targetModel = await deps.findAvailableModel(modelRef);

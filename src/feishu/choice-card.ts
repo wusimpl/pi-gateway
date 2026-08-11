@@ -85,6 +85,56 @@ export function buildFeishuChoiceCardContent(input: FeishuChoiceCardInput): Reco
   };
 }
 
+export function buildFeishuChoiceSelectCardContent(
+  input: FeishuChoiceCardInput & { placeholder?: string },
+): Record<string, unknown> {
+  return {
+    schema: "2.0",
+    config: {
+      wide_screen_mode: true,
+      enable_forward: false,
+    },
+    header: {
+      title: {
+        tag: "plain_text",
+        content: input.title,
+      },
+      template: "blue",
+    },
+    body: {
+      direction: "vertical",
+      elements: [
+        {
+          tag: "markdown",
+          content: input.question,
+        },
+        {
+          tag: "select_static",
+          placeholder: {
+            tag: "plain_text",
+            content: input.placeholder?.trim() || "请选择",
+          },
+          options: input.options.map((option) => ({
+            text: {
+              tag: "plain_text",
+              content: option.label,
+            },
+            value: option.value,
+          })),
+          type: "default",
+          width: "fill",
+          behaviors: [
+            {
+              type: "callback",
+              value: buildInteractionValue(input.requestId),
+            },
+          ],
+        },
+      ],
+    },
+  };
+}
+
 export function parseFeishuChoiceCardAction(data: Record<string, unknown>): FeishuChoiceCardAction | null {
   const payload = asRecord(data.event) ?? data;
   const action = asRecord(payload.action);
@@ -121,10 +171,16 @@ export function buildFeishuChoiceActionToast(
 
 function buildButtonValue(requestId: string, option: FeishuChoiceOption): Record<string, string> {
   return {
-    interaction_type: FEISHU_CHOICE_INTERACTION_TYPE,
-    request_id: requestId,
+    ...buildInteractionValue(requestId),
     option_value: option.value,
     option_label: option.label,
+  };
+}
+
+function buildInteractionValue(requestId: string): Record<string, string> {
+  return {
+    interaction_type: FEISHU_CHOICE_INTERACTION_TYPE,
+    request_id: requestId,
   };
 }
 

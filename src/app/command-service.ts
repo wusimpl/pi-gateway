@@ -36,6 +36,7 @@ import { createToolsCommandHandlers } from "./command-service/tools.js";
 import { createAdminCommandHandler } from "./command-service/admin.js";
 import type { AdminSettingsStore } from "../storage/admin-settings.js";
 import type { AdminResolver } from "./command-permissions.js";
+import type { MemoryModelSelectionResult } from "./command-service/types.js";
 
 export interface CommandService {
   handleBridgeCommand(
@@ -100,6 +101,11 @@ interface CommandServiceDeps {
   adminSettingsStore?: AdminSettingsStore;
   memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
+  selectMemoryModel?: (input: {
+    identity: UserIdentity;
+    models: AvailableModelInfo[];
+    currentModel?: { provider: string; id: string };
+  }) => Promise<MemoryModelSelectionResult>;
   runtimeConfig?: Pick<
     RuntimeConfigStore,
     | "getAudioTranscribeProvider"
@@ -388,6 +394,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     findAvailableModel: deps.findAvailableModel,
     isConversationLocked,
     memorySettingsStore: deps.memorySettingsStore,
+    selectMemoryModel: deps.selectMemoryModel,
     sendTextReply,
     sendCommandReply,
   });

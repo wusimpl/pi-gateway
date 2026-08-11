@@ -8,6 +8,10 @@ export type CommandReplySender = (
   text: string,
 ) => Promise<void>;
 
+export type MemoryModelSelectionResult =
+  | { status: "answered"; selected: string }
+  | { status: "cancelled" | "timeout" | "aborted" };
+
 export interface CommandPiSession {
   sessionFile?: string;
   model?: { provider: string; id: string };

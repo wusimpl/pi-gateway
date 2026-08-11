@@ -29,6 +29,7 @@ import { createFeishuResourceDownloader, type FeishuResourceClient } from "./fei
 import { createFeishuMessenger, type FeishuApiClient } from "./feishu/send.js";
 import { createFeishuChoiceInteractionStore } from "./feishu/choice-interactions.js";
 import { buildFeishuChoiceActionToast, parseFeishuChoiceCardAction } from "./feishu/choice-card.js";
+import { createFeishuMemoryModelSelector } from "./feishu/model-selector.js";
 import { createAskUserChoiceExtension } from "./pi/extensions/ask-user-choice.js";
 import { createFeishuDocsExtension } from "./pi/extensions/feishu-docs.js";
 import { createFeishuFilesExtension } from "./pi/extensions/feishu-files.js";
@@ -129,6 +130,7 @@ async function main() {
     feishuConnection.client as unknown as FeishuChatInfoClient,
   );
   const choiceInteractionStore = createFeishuChoiceInteractionStore();
+  const memoryModelSelector = createFeishuMemoryModelSelector(feishuMessenger, choiceInteractionStore);
 
   let cronService: CronService | null = null;
   const deferredCronRunService = createDeferredCronRunService({
@@ -267,6 +269,7 @@ async function main() {
     adminSettingsStore,
     memoryService,
     memorySettingsStore,
+    selectMemoryModel: (input) => memoryModelSelector.select(input),
   });
   const commandService = createCommandServiceWithMessenger(feishuMessenger);
   const promptService = createPromptService({

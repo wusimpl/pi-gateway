@@ -377,10 +377,29 @@ describe("createPromptService", () => {
       expect.anything(),
       "hello",
       { openId: "ou_1", userId: "u_1", name: "Andy" },
+      "om_group_1",
     );
     expect(touchSessionForTarget).toHaveBeenCalledWith({ openId: "ou_1", userId: "u_1" }, target, "om_group_1");
     expect(touchSession).not.toHaveBeenCalled();
     expect(releaseLock).toHaveBeenCalledWith("oc_1", "om_group_1");
+  });
+
+  it("prompt 预处理失败时仍先记录用户可见文本", async () => {
+    preparePromptInput.mockRejectedValueOnce(new Error("download failed"));
+    const { promptService } = createRoutingPromptService();
+
+    await promptService.handleUserPrompt(
+      { openId: "ou_1", userId: "u_1" },
+      textMessage({ messageId: "om_prepare_failed", text: "需要长期记住的用户文本" }),
+    );
+
+    expect(recordVisibleUserText).toHaveBeenCalledWith(
+      expect.anything(),
+      "需要长期记住的用户文本",
+      { openId: "ou_1", userId: "u_1" },
+      "om_prepare_failed",
+    );
+    expect(promptSession).not.toHaveBeenCalled();
   });
 
   it("回复结束释放锁后会触发延后补跑的 cron", async () => {

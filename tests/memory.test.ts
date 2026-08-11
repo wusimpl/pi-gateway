@@ -24,6 +24,26 @@ afterEach(async () => {
 });
 
 describe("memory conversation", () => {
+  it("同一飞书消息重复进入处理链时只记录一次", () => {
+    const entries: any[] = [];
+    const session = {
+      sessionManager: {
+        getBranch: () => entries,
+        appendCustomEntry: (customType: string, data: unknown) => {
+          entries.push({ type: "custom", customType, data });
+          return "entry_1";
+        },
+      },
+    };
+    const service = createMemoryService({ registry: {} as any });
+
+    service.recordVisibleUserText(session, "长期偏好简洁回复", { openId: "ou_1" }, "om_1");
+    service.recordVisibleUserText(session, "长期偏好简洁回复", { openId: "ou_1" }, "om_1");
+
+    expect(service.countVisibleUserTextChars(session)).toBe("长期偏好简洁回复".length);
+    expect(entries).toHaveLength(1);
+  });
+
   it("只用网关记录的可见用户文本计算门槛", () => {
     const session = {
       sessionManager: {
@@ -76,11 +96,17 @@ describe("memory result validation", () => {
     expect(parsed.memoryMarkdown).toContain("转向 AI Agent 岗位");
   });
 
-  it("拒绝缺分类或含敏感凭据的结果", () => {
+  it("拒绝缺分类、凭据和详细医疗隐私", () => {
     expect(() => validateMemoryMarkdown("# 持久化记忆\n\n## 人物信息")).toThrow();
-    expect(() => validateMemoryMarkdown(
-      EMPTY_MEMORY_MARKDOWN.replace("## 偏好", "## 偏好\n\n- [2026-08-11] API Key: secret-value"),
-    )).toThrow("SENSITIVE_MEMORY_CONTENT");
+    for (const sensitiveText of [
+      "API Key: secret-value",
+      "github_pat_11AA22BB33CC44DD55EE66FF",
+      "确诊：肺癌，正在接受化疗",
+    ]) {
+      expect(() => validateMemoryMarkdown(
+        EMPTY_MEMORY_MARKDOWN.replace("## 偏好", `## 偏好\n\n- [2026-08-11] ${sensitiveText}`),
+      )).toThrow("SENSITIVE_MEMORY_CONTENT");
+    }
   });
 });
 

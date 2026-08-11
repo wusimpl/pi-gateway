@@ -13,6 +13,7 @@ function createDeps(input: {
   userTextChars?: number;
   memorySettings?: { model: { provider: string; id: string } } | null;
   extraction?: ReturnType<typeof vi.fn>;
+  selection?: { status: "answered"; selected: string } | { status: "cancelled" | "timeout" | "aborted" };
 } = {}) {
   const oldSession = { sessionManager: { getBranch: vi.fn(() => []) } };
   const getOrCreateActiveSession = vi.fn().mockResolvedValue({ activeSessionId: "old", piSession: oldSession });
@@ -29,6 +30,9 @@ function createDeps(input: {
       : input.memorySettings,
   );
   const writeMemorySettings = vi.fn().mockResolvedValue(undefined);
+  const selectMemoryModel = vi.fn().mockResolvedValue(
+    input.selection ?? { status: "answered", selected: "cpa/memory-model" },
+  );
 
   const service = createCommandService({
     config: {
@@ -69,6 +73,7 @@ function createDeps(input: {
       extractAndPersist,
     },
     memorySettingsStore: { readMemorySettings, writeMemorySettings },
+    selectMemoryModel,
   });
 
   return {
@@ -78,6 +83,7 @@ function createDeps(input: {
     extractAndPersist,
     readMemorySettings,
     writeMemorySettings,
+    selectMemoryModel,
     sendTextMessage,
     sendRenderedMessage,
   };
@@ -146,7 +152,38 @@ describe("/new memory flow", () => {
 });
 
 describe("/model memory", () => {
-  it("Super Admin 私聊可以保存独立记忆模型且不切换当前会话模型", async () => {
+  it("不带参数时打开选择器并保存选择结果", async () => {
+    const deps = createDeps();
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "model", args: "memory" },
+      p2pTarget,
+    );
+
+    expect(deps.selectMemoryModel).toHaveBeenCalledWith(expect.objectContaining({
+      identity: { openId: SUPER_ADMIN_OPEN_ID },
+      models: [expect.objectContaining({ label: "cpa/memory-model" })],
+      currentModel: { provider: "cpa", id: "memory-model" },
+    }));
+    expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      model: { provider: "cpa", id: "memory-model" },
+    });
+  });
+
+  it("取消选择时不修改记忆模型", async () => {
+    const deps = createDeps({ selection: { status: "cancelled" } });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "model", args: "memory" },
+      p2pTarget,
+    );
+
+    expect(deps.writeMemorySettings).not.toHaveBeenCalled();
+  });
+
+  it("Super Admin 私聊仍可用显式参数保存独立记忆模型且不切换当前会话模型", async () => {
     const deps = createDeps();
 
     await deps.service.handleBridgeCommand(

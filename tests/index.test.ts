@@ -43,7 +43,7 @@ const mocks = vi.hoisted(() => {
     createFeishuMessageReader: vi.fn(() => vi.fn()),
     createFeishuResourceDownloader: vi.fn(() => vi.fn()),
     createFeishuMessenger: vi.fn(() => ({
-      sendFeishuMessage: vi.fn(),
+      sendFeishuMessage: vi.fn().mockResolvedValue("om_1"),
       sendTextMessage: vi.fn(),
       sendRenderedMessage: vi.fn(),
       addProcessingReaction: vi.fn(),
@@ -86,6 +86,7 @@ const mocks = vi.hoisted(() => {
     createSkillStatsStore: vi.fn(() => "skill-stats-store"),
     createMemorySettingsStore: vi.fn(() => "memory-settings-store"),
     createMemoryService: vi.fn(() => "memory-service"),
+    createFeishuMemoryModelSelector: vi.fn(() => ({ select: vi.fn() })),
     createSkillStatsExtension: vi.fn(() => "skill-stats-extension-factory"),
     createSessionService: vi.fn(() => ({
       disposeAllSessions: vi.fn(),
@@ -239,6 +240,10 @@ vi.mock("../src/pi/memory.js", () => ({
   createMemoryService: mocks.createMemoryService,
 }));
 
+vi.mock("../src/feishu/model-selector.js", () => ({
+  createFeishuMemoryModelSelector: mocks.createFeishuMemoryModelSelector,
+}));
+
 vi.mock("../src/pi/extensions/skill-stats.js", () => ({
   createSkillStatsExtension: mocks.createSkillStatsExtension,
 }));
@@ -326,6 +331,7 @@ describe("index wiring", () => {
     mocks.createSkillStatsStore.mockClear();
     mocks.createMemorySettingsStore.mockClear();
     mocks.createMemoryService.mockClear();
+    mocks.createFeishuMemoryModelSelector.mockClear();
     mocks.createSkillStatsExtension.mockClear();
     mocks.cronService.start.mockClear();
     mocks.cronService.stop.mockClear();
