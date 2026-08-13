@@ -230,7 +230,9 @@ export function createModelCommandHandlers(deps: ModelCommandHandlersDeps) {
       return;
     }
 
+    const currentSettings = await deps.memorySettingsStore.readMemorySettings();
     await deps.memorySettingsStore.writeMemorySettings({
+      enabled: currentSettings?.enabled ?? true,
       model: { provider: targetModel.provider, id: targetModel.id },
     });
     await deps.sendCommandReply(

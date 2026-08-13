@@ -109,6 +109,30 @@ describe("memory result validation", () => {
       )).toThrow("SENSITIVE_MEMORY_CONTENT");
     }
   });
+
+  it("放行飞书稳定标识，仍拦截真实凭据", () => {
+    expect(() => validateMemoryMarkdown(
+      EMPTY_MEMORY_MARKDOWN.replace(
+        "## 群聊共识",
+        "## 群聊共识\n\n- [2026-08-12] Andy / ou_f63b0f6d9b91dca7dc09eca00b02c8af 负责医疗器械软件。",
+      ),
+    )).not.toThrow();
+    expect(() => validateMemoryMarkdown(
+      EMPTY_MEMORY_MARKDOWN.replace(
+        "## 群聊共识",
+        "## 群聊共识\n\n- [2026-08-12] 本群 oc_5a0d5c22cca1b425bd0d0211d5614ca0 的消息 om_x100b68f418ba88b4c00ec68bdc6766d。",
+      ),
+    )).not.toThrow();
+    for (const sensitiveText of [
+      "sk-ant-api03-AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+      "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U",
+      "ghp_AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+    ]) {
+      expect(() => validateMemoryMarkdown(
+        EMPTY_MEMORY_MARKDOWN.replace("## 偏好", `## 偏好\n\n- [2026-08-11] ${sensitiveText}`),
+      )).toThrow("SENSITIVE_MEMORY_CONTENT");
+    }
+  });
 });
 
 describe("memory changes", () => {

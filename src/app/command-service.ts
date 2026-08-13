@@ -464,6 +464,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     ensureTargetState,
     doubaoApiKey: deps.config.FEISHU_AUDIO_TRANSCRIBE_DOUBAO_API_KEY,
     runtimeConfig: deps.runtimeConfig,
+    memorySettingsStore: deps.memorySettingsStore,
     selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
     sendTextReply,
     sendCommandReply,

@@ -70,32 +70,42 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
           );
           return;
         }
-
-        let memorySaved = false;
-        let memoryChanges: MemoryChange[] = [];
-        for (let attempt = 1; attempt <= 2; attempt += 1) {
-          try {
-            const result = await deps.memoryService.extractAndPersist({
-              session: oldSessionState.piSession,
-              workspaceDir: deps.getWorkspaceDir(identity, conversationTarget),
-              target: conversationTarget,
-              modelPreference: settings.model,
-            });
-            memorySaved = true;
-            memoryChanges = result.changes;
-            break;
-          } catch (error) {
-            logger.warn("持久化记忆提炼失败", {
-              attempt,
-              scopeKind: conversationTarget?.kind ?? "p2p",
-              error: String(error),
-            });
-          }
+        if (settings.enabled && !settings.model) {
+          await deps.sendTextReply(
+            identity,
+            conversationTarget,
+            "尚未配置记忆模型。请由 Super Admin 在机器人私聊中执行 /model memory <序号或provider/model> 后重试。",
+          );
+          return;
         }
-        if (!memorySaved) {
-          await deps.sendTextReply(identity, conversationTarget, "本次记忆未保存，将继续创建新会话。");
-        } else if (memoryChanges.length > 0) {
-          await deps.sendTextReply(identity, conversationTarget, formatMemoryChangeReply(memoryChanges));
+        // settings.enabled === false 时跨会话记忆提取已全局关闭，直接新建会话
+        if (settings.enabled) {
+          let memorySaved = false;
+          let memoryChanges: MemoryChange[] = [];
+          for (let attempt = 1; attempt <= 2; attempt += 1) {
+            try {
+              const result = await deps.memoryService.extractAndPersist({
+                session: oldSessionState.piSession,
+                workspaceDir: deps.getWorkspaceDir(identity, conversationTarget),
+                target: conversationTarget,
+                modelPreference: settings.model!,
+              });
+              memorySaved = true;
+              memoryChanges = result.changes;
+              break;
+            } catch (error) {
+              logger.warn("持久化记忆提炼失败", {
+                attempt,
+                scopeKind: conversationTarget?.kind ?? "p2p",
+                error: String(error),
+              });
+            }
+          }
+          if (!memorySaved) {
+            await deps.sendTextReply(identity, conversationTarget, "本次记忆未保存，将继续创建新会话。");
+          } else if (memoryChanges.length > 0) {
+            await deps.sendTextReply(identity, conversationTarget, formatMemoryChangeReply(memoryChanges));
+          }
         }
       }
     }

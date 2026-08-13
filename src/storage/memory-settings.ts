@@ -4,7 +4,9 @@ import { join } from "node:path";
 import type { ModelPreference } from "../types.js";
 
 export interface MemorySettings {
-  model: ModelPreference;
+  /** 跨会话记忆提取开关，默认开启 */
+  enabled: boolean;
+  model?: ModelPreference;
 }
 
 export interface MemorySettingsStore {
@@ -50,19 +52,26 @@ export function normalizeMemorySettings(value: unknown): MemorySettings | null {
   }
 
   const model = (value as { model?: unknown }).model;
-  if (!model || typeof model !== "object" || Array.isArray(model)) {
-    return null;
+  let normalizedModel: ModelPreference | undefined;
+  if (model && typeof model === "object" && !Array.isArray(model)) {
+    const provider = typeof (model as { provider?: unknown }).provider === "string"
+      ? (model as { provider: string }).provider.trim()
+      : "";
+    const id = typeof (model as { id?: unknown }).id === "string"
+      ? (model as { id: string }).id.trim()
+      : "";
+    if (provider && id) {
+      normalizedModel = { provider, id };
+    }
   }
 
-  const provider = typeof (model as { provider?: unknown }).provider === "string"
-    ? (model as { provider: string }).provider.trim()
-    : "";
-  const id = typeof (model as { id?: unknown }).id === "string"
-    ? (model as { id: string }).id.trim()
-    : "";
-  if (!provider || !id) {
-    return null;
-  }
+  return { enabled: enabledValue(value) ?? true, model: normalizedModel };
+}
 
-  return { model: { provider, id } };
+function enabledValue(value: unknown): boolean | undefined {
+  const enabled = (value as { enabled?: unknown }).enabled;
+  if (typeof enabled !== "boolean") {
+    return undefined;
+  }
+  return enabled;
 }

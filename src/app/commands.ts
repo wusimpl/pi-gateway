@@ -84,6 +84,7 @@ interface BridgeCommandContext {
   modelRouteSlot?: ModelRouteSlot;
   routeEnabled?: boolean;
   streamingEnabled?: boolean;
+  memoryEnabled?: boolean;
   requestedThinkingLevel?: ThinkingLevel;
   effectiveThinkingLevel?: ThinkingLevel;
   availableModels?: Array<Pick<AvailableModelInfo, "order" | "id" | "label" | "name">>;
@@ -223,10 +224,12 @@ export function handleBridgeCommand(
           "⚙️ 当前设置",
           `🧠 think: ${context.currentThinkingLevel ?? "off"}`,
           `🌊 stream: ${typeof context.streamingEnabled === "boolean" ? (context.streamingEnabled ? "on" : "off") : "off"}`,
+          `🧠 memory: ${context.memoryEnabled === false ? "off" : "on"}`,
           "",
           "用法：",
           "/settings think off|minimal|low|medium|high|xhigh|max",
           "/settings stream on|off",
+          "/settings memory on|off",
         ];
         return lines.join("\n");
       }

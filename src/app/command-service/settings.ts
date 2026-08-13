@@ -12,9 +12,11 @@ import {
   parseSttProviderArgs,
 } from "./parsers.js";
 import type { CommandOptionSelector, CommandReplySender, TargetStateAccess } from "./types.js";
+import type { MemorySettingsStore } from "../../storage/memory-settings.js";
 
 interface SettingsCommandHandlersDeps extends TargetStateAccess {
   doubaoApiKey: string;
+  memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
   runtimeConfig?: Pick<
     RuntimeConfigStore,
     | "getStreamingEnabled"
@@ -77,13 +79,44 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
     }
 
     if (parsed.kind === "show") {
+      const memorySettings = deps.memorySettingsStore
+        ? await deps.memorySettingsStore.readMemorySettings()
+        : null;
       const reply = handleBridgeCommand(command, {
         openId,
         currentModel: getCurrentModelLabel(sessionState.piSession),
         currentThinkingLevel: userState.thinkingLevel ?? getCurrentThinkingLevel(sessionState.piSession),
         streamingEnabled: userState.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false,
+        memoryEnabled: memorySettings?.enabled ?? true,
       });
       await deps.sendCommandReply(identity, conversationTarget, reply);
+      return;
+    }
+
+    if (parsed.kind === "memory") {
+      if (!deps.memorySettingsStore) {
+        await deps.sendTextReply(identity, conversationTarget, "当前环境不支持这个命令。");
+        return;
+      }
+      const current = await deps.memorySettingsStore.readMemorySettings();
+      const enabled = parsed.enabled ?? current?.enabled ?? true;
+      if (parsed.enabled === undefined) {
+        await deps.sendCommandReply(
+          identity,
+          conversationTarget,
+          `🧠 跨会话记忆：${enabled ? "开启" : "关闭"}\n\n开启：/settings memory on\n关闭：/settings memory off`,
+        );
+        return;
+      }
+      await deps.memorySettingsStore.writeMemorySettings({
+        enabled,
+        model: current?.model,
+      });
+      await deps.sendCommandReply(
+        identity,
+        conversationTarget,
+        `✅ 已${enabled ? "开启" : "关闭"}跨会话记忆提取（全局生效，新会话时${enabled ? "重新提炼" : "不再提炼"}记忆）。`,
+      );
       return;
     }
 

@@ -11,7 +11,7 @@ const p2pTarget = {
 
 function createDeps(input: {
   userTextChars?: number;
-  memorySettings?: { model: { provider: string; id: string } } | null;
+  memorySettings?: { enabled: boolean; model: { provider: string; id: string } | undefined } | null;
   extraction?: ReturnType<typeof vi.fn>;
   selection?: { status: "answered"; selected: string } | { status: "cancelled" | "timeout" | "aborted" };
 } = {}) {
@@ -26,7 +26,7 @@ function createDeps(input: {
   const extractAndPersist = input.extraction ?? vi.fn().mockResolvedValue({ status: "unchanged", changes: [] });
   const readMemorySettings = vi.fn().mockResolvedValue(
     input.memorySettings === undefined
-      ? { model: { provider: "cpa", id: "memory-model" } }
+      ? { enabled: true, model: { provider: "cpa", id: "memory-model" } }
       : input.memorySettings,
   );
   const writeMemorySettings = vi.fn().mockResolvedValue(undefined);
@@ -182,6 +182,65 @@ describe("/new memory flow", () => {
     expect(deps.createNewSession).toHaveBeenCalledTimes(1);
     expect(deps.sendTextMessage).toHaveBeenCalledTimes(1);
   });
+
+  it("记忆开关关闭时 /new 跳过提取直接创建新会话", async () => {
+    const deps = createDeps({ userTextChars: 50, memorySettings: { enabled: false, model: { provider: "cpa", id: "memory-model" } } });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "new", args: "" },
+      p2pTarget,
+    );
+
+    expect(deps.extractAndPersist).not.toHaveBeenCalled();
+    expect(deps.createNewSession).toHaveBeenCalledTimes(1);
+    expect(deps.sendTextMessage).not.toHaveBeenCalled();
+  });
+});
+
+describe("/settings memory", () => {
+  it("memory off 写入全局开关且保留模型配置", async () => {
+    const deps = createDeps();
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "settings", args: "memory off" },
+      p2pTarget,
+    );
+
+    expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      enabled: false,
+      model: { provider: "cpa", id: "memory-model" },
+    });
+  });
+
+  it("memory on 重新开启全局开关", async () => {
+    const deps = createDeps({ memorySettings: { enabled: false, model: { provider: "cpa", id: "memory-model" } } });
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "settings", args: "memory on" },
+      p2pTarget,
+    );
+
+    expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      enabled: true,
+      model: { provider: "cpa", id: "memory-model" },
+    });
+  });
+
+  it("memory 无参数时只查询状态不写入", async () => {
+    const deps = createDeps();
+
+    await deps.service.handleBridgeCommand(
+      { openId: SUPER_ADMIN_OPEN_ID },
+      { name: "settings", args: "memory" },
+      p2pTarget,
+    );
+
+    expect(deps.writeMemorySettings).not.toHaveBeenCalled();
+    expect(deps.sendRenderedMessage).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("/model memory", () => {
@@ -200,6 +259,7 @@ describe("/model memory", () => {
       currentModel: { provider: "cpa", id: "memory-model" },
     }));
     expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      enabled: true,
       model: { provider: "cpa", id: "memory-model" },
     });
   });
@@ -226,6 +286,7 @@ describe("/model memory", () => {
     );
 
     expect(deps.writeMemorySettings).toHaveBeenCalledWith({
+      enabled: true,
       model: { provider: "cpa", id: "memory-model" },
     });
     expect(deps.getOrCreateActiveSession).not.toHaveBeenCalled();

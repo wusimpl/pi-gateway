@@ -268,6 +268,7 @@ export function parseSettingsArgs(
   | { kind: "select-think"; error?: undefined }
   | { kind: "think"; level: ThinkingLevel; error?: undefined }
   | { kind: "stream"; enabled: boolean; error?: undefined }
+  | { kind: "memory"; enabled?: boolean; error?: undefined }
   | { kind?: undefined; error: string } {
   const trimmed = args.trim();
   if (!trimmed) {
@@ -292,9 +293,18 @@ export function parseSettingsArgs(
     return { kind: "stream", enabled: streamMatched[1]!.toLowerCase() === "on" };
   }
 
+  if (trimmed.toLowerCase() === "memory") {
+    return { kind: "memory" };
+  }
+
+  const memoryMatched = trimmed.match(/^memory\s+(on|off)$/i);
+  if (memoryMatched) {
+    return { kind: "memory", enabled: memoryMatched[1]!.toLowerCase() === "on" };
+  }
+
   return {
     error:
-      "用法：/settings\n/settings edit\n/settings think off|minimal|low|medium|high|xhigh|max\n/settings stream on|off",
+      "用法：/settings\n/settings edit\n/settings think off|minimal|low|medium|high|xhigh|max\n/settings stream on|off\n/settings memory on|off",
   };
 }
 
