@@ -8,3 +8,4 @@ voice/
 tmp/
 nul
 .venv*/
+.DS_Store
