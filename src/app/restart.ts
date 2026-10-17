@@ -1,6 +1,7 @@
 import { spawn, type SpawnOptions } from "node:child_process";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { parse } from "dotenv";
 import type { ConversationTarget } from "../conversation.js";
 import type { FeishuMessenger } from "../feishu/send.js";
 import { logger } from "./logger.js";
@@ -68,10 +69,35 @@ export function createRestartService(options: RestartServiceOptions = {}): Resta
       mode: isPm2Managed ? "pm2" : "self-spawn",
     });
 
-    if (!isPm2Managed) {
-      await spawnReplacementProcess(snapshot, spawnProcess, readinessTimeoutMs);
+    let fileEnv: Record<string, string> = {};
+    try {
+      fileEnv = parse(await readFile(join(snapshot.cwd, ".env")));
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
+        throw error;
+      }
+    }
+    const refreshedSnapshot = { ...snapshot, env: { ...snapshot.env, ...fileEnv } };
+
+    if (isPm2Managed) {
+      // 单纯退出会让 PM2 沿用缓存的旧环境；显式将最新值写回 PM2。
+      await new Promise<void>((resolve, reject) => {
+        const child = spawnProcess("pm2", ["restart", snapshot.env.pm_id!, "--update-env"], {
+          cwd: snapshot.cwd,
+          env: refreshedSnapshot.env,
+          detached: true,
+          stdio: "ignore",
+        });
+        child.once("error", reject);
+        child.once("spawn", () => {
+          child.unref();
+          resolve();
+        });
+      });
+      return;
     }
 
+    await spawnReplacementProcess(refreshedSnapshot, spawnProcess, readinessTimeoutMs);
     scheduleShutdown(snapshot.pid, exitDelayMs, killProcess);
   }
 

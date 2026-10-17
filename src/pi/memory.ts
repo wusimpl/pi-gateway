@@ -79,8 +79,15 @@ export interface MemoryChange {
 }
 
 export type MemoryPersistenceResult =
-  | { status: "changed"; changes: MemoryChange[] }
-  | { status: "unchanged"; changes: [] };
+  | { status: "changed"; changes: MemoryChange[]; rawOutput: string }
+  | { status: "unchanged"; changes: []; rawOutput: string };
+
+export class MemoryExtractionError extends Error {
+  constructor(readonly rawOutput: string, cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause), { cause });
+    this.name = "MemoryExtractionError";
+  }
+}
 
 /**
  * 记忆模型不可用（找不到模型、缺鉴权或鉴权失败）。属于确定性配置错误，重试没有意义。
@@ -210,28 +217,31 @@ export function createMemoryService(deps: MemoryServiceDeps): MemoryService {
       { systemPrompt: MEMORY_SYSTEM_PROMPT, messages: [message] },
       { apiKey: auth.apiKey, headers: auth.headers, signal: AbortSignal.timeout(MEMORY_MODEL_TIMEOUT_MS) },
     );
-    if (response.stopReason !== "stop") {
-      throw new Error(`MEMORY_MODEL_STOP_REASON:${response.stopReason}`);
-    }
-
     const rawOutput = response.content
       .filter((item): item is { type: "text"; text: string } => item.type === "text")
       .map((item) => item.text)
       .join("\n")
       .trim();
-    const result = parseMemoryExtractionResult(rawOutput);
-    if (!result.changed) {
-      return { status: "unchanged", changes: [] };
-    }
+    try {
+      if (response.stopReason !== "stop") {
+        throw new Error(response.errorMessage || `MEMORY_MODEL_STOP_REASON:${response.stopReason}`);
+      }
+      const result = parseMemoryExtractionResult(rawOutput);
+      if (!result.changed) {
+        return { status: "unchanged", changes: [], rawOutput };
+      }
 
-    const changes = collectMemoryChanges(existingMemory, result.memoryMarkdown!);
-    await atomicWriteMemory(memoryPath, result.memoryMarkdown!);
-    logger.info("持久化记忆已更新", {
-      workspaceDir: input.workspaceDir,
-      scopeKind: extractionInput.scopeKind,
-      reason: result.reason,
-    });
-    return { status: "changed", changes };
+      const changes = collectMemoryChanges(existingMemory, result.memoryMarkdown!);
+      await atomicWriteMemory(memoryPath, result.memoryMarkdown!);
+      logger.info("持久化记忆已更新", {
+        workspaceDir: input.workspaceDir,
+        scopeKind: extractionInput.scopeKind,
+        reason: result.reason,
+      });
+      return { status: "changed", changes, rawOutput };
+    } catch (error) {
+      throw new MemoryExtractionError(rawOutput, error);
+    }
   }
 
   return { countVisibleUserTextChars, recordVisibleUserText, isRetryableError: isRetryableMemoryError, extractAndPersist };

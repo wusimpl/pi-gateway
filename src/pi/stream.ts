@@ -19,6 +19,7 @@ import {
 } from "../feishu/send.js";
 import { STOP_MESSAGE } from "../app/stop.js";
 import { dispatchGeneratedImagesFromText } from "./generated-images.js";
+import { formatToolCallsSection, toolActivityObject, toolActivityError, type ToolCallState } from "./tool-activity.js";
 
 export interface PromptResult {
   /** 聚合的 assistant 文本 */
@@ -46,10 +47,7 @@ const PROMPT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 const PROMPT_ABSOLUTE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const STREAMING_UPDATE_INTERVAL_MS = 300;
 const DEFAULT_VISIBLE_TOOL_CALLS = 5;
-const TOOL_CALL_NAMES_PER_LINE = 3;
-const TOOL_CALL_FOCUS_ITEMS_PER_LINE = 2;
 const TOOL_SUMMARY_MAX_CHARS = 80;
-const TOOL_FOCUS_SUMMARY_MAX_CHARS = 36;
 const TOOL_PROGRESS_SUMMARY_FIELDS = [
   "message",
   "summary",
@@ -145,15 +143,6 @@ function findDeliverableSessionReaction(
     && Boolean(reaction.deliveredReactionType)
     && reaction.pendingText === messageText
   );
-}
-
-interface ToolCallState {
-  toolCallId: string;
-  toolName: string;
-  status: "running" | "done" | "error";
-  argsSummary?: string;
-  resultSummary?: string;
-  showOutputSummary?: boolean;
 }
 
 interface ToolCallBuildState {
@@ -685,7 +674,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
                 toolName: event.toolName,
                 status: "running",
                 argsSummary: summarizeToolArgs(event.args),
-                showOutputSummary: hasNamedSummaryField(event.args, "command"),
+                object: toolActivityObject(event.toolName, event.args, session.sessionManager.getCwd()),
               });
               queueStreamingFlush(true);
             }
@@ -726,7 +715,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
               const toolCall = toolCallMap.get(event.toolCallId);
               if (toolCall) {
                 toolCall.status = event.isError ? "error" : "done";
-                toolCall.resultSummary = summarizeToolProgress(event.result) ?? toolCall.resultSummary;
+                toolCall.resultSummary = event.isError
+                  ? toolActivityError(event.result) ?? summarizeToolProgress(event.result)
+                  : undefined;
                 queueStreamingFlush(true);
               }
             }
@@ -773,6 +764,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
         clearAbsoluteTimer();
         rejectWatchdog = null;
         unsubscribe();
+        for (const toolCall of toolCallMap.values()) {
+          if (toolCall.status === "running") toolCall.status = "interrupted";
+        }
         if (pendingTimer) {
           clearTimeout(pendingTimer);
           pendingTimer = null;
@@ -1326,186 +1320,6 @@ function countLeadingLineBreaks(text: string): number {
   return leadingLineBreaks?.match(/\n/g)?.length ?? 0;
 }
 
-function formatToolCallsSection(
-  toolCallMap: ReadonlyMap<string, ToolCallState>,
-  displayMode: ToolCallsDisplayMode,
-  visibleCount: number,
-): string {
-  const toolCalls = Array.from(toolCallMap.values()).slice(-visibleCount);
-  if (toolCalls.length === 0) return "";
-
-  const lines = [" ---", "**工具调用**"];
-  if (displayMode === "name") {
-    for (let index = 0; index < toolCalls.length; index += TOOL_CALL_NAMES_PER_LINE) {
-      lines.push(
-        toolCalls
-          .slice(index, index + TOOL_CALL_NAMES_PER_LINE)
-          .map((toolCall) => formatToolCallLines(toolCall, displayMode)[0])
-          .join(" "),
-      );
-    }
-    return lines.join("\n");
-  }
-
-  if (displayMode === "focus") {
-    for (let index = 0; index < toolCalls.length; index += TOOL_CALL_FOCUS_ITEMS_PER_LINE) {
-      lines.push(
-        toolCalls
-          .slice(index, index + TOOL_CALL_FOCUS_ITEMS_PER_LINE)
-          .map(formatFocusedToolCall)
-          .join(" ｜ "),
-      );
-    }
-    return lines.join("\n");
-  }
-
-  for (const toolCall of toolCalls) {
-    lines.push(...formatToolCallLines(toolCall, displayMode));
-  }
-  return lines.join("\n");
-}
-
-function formatFocusedToolCall(toolCall: ToolCallState): string {
-  const label = formatFocusedToolLabel(toolCall.toolName);
-  const summary = formatFocusedToolSummary(toolCall);
-  const status = formatToolStatus(toolCall.status);
-  const summarySuffix = summary ? `：${summary}` : "";
-  const statusSuffix = status ? ` · ${status}` : "";
-  return `${label}${summarySuffix}${statusSuffix}`;
-}
-
-function formatFocusedToolLabel(toolName: string): string {
-  switch (toolName) {
-    case "bash":
-      return "终端命令";
-    case "read":
-      return "读取文件";
-    case "grep":
-      return "搜索文本";
-    case "find":
-      return "查找文件";
-    case "ls":
-      return "列出文件";
-    case "edit":
-      return "修改文件";
-    case "write":
-      return "写入文件";
-    case "feishu_doc_create":
-      return "创建文档";
-    case "feishu_doc_read":
-      return "读取文档";
-    case "feishu_doc_append":
-    case "feishu_doc_replace":
-      return "更新文档";
-    case "feishu_doc_delete_blocks":
-      return "删除文档内容";
-    case "feishu_doc_delete_document":
-      return "删除文档";
-    case "feishu_folder_create":
-      return "创建文件夹";
-    case "feishu_file_send":
-      return "发送文件";
-    case "feishu_image_send":
-      return "发送图片";
-    case "feishu_message_send":
-      return "发送消息";
-    case "cron_task":
-      return "定时任务";
-    case "ask_user_choice":
-      return "等待选择";
-    default:
-      return toolName;
-  }
-}
-
-function formatFocusedToolSummary(toolCall: ToolCallState): string | undefined {
-  if (toolCall.toolName === "bash") {
-    return undefined;
-  }
-
-  const rawSummary = shouldPreferToolArgsInFocus(toolCall.toolName)
-    ? toolCall.argsSummary ?? toolCall.resultSummary
-    : toolCall.resultSummary ?? toolCall.argsSummary;
-  if (!rawSummary) {
-    return undefined;
-  }
-
-  const summary = shouldCompactPathInFocus(toolCall.toolName)
-    ? compactPathSummary(rawSummary)
-    : rawSummary.replace(/\s+/g, " ").trim();
-  return truncateFocusedToolSummary(summary);
-}
-
-function shouldPreferToolArgsInFocus(toolName: string): boolean {
-  return toolName === "read"
-    || toolName === "write"
-    || toolName === "edit"
-    || toolName === "grep"
-    || toolName === "find"
-    || toolName === "ls";
-}
-
-function shouldCompactPathInFocus(toolName: string): boolean {
-  return toolName === "read"
-    || toolName === "write"
-    || toolName === "edit"
-    || toolName === "ls"
-    || toolName === "feishu_file_send"
-    || toolName === "feishu_image_send";
-}
-
-function compactPathSummary(value: string): string {
-  const normalized = value.replace(/\\/g, "/").replace(/\s+/g, " ").trim();
-  if (!normalized.includes("/")) {
-    return normalized;
-  }
-
-  const parts = normalized.split("/").filter(Boolean);
-  return parts.slice(-2).join("/");
-}
-
-function truncateFocusedToolSummary(value: string): string | undefined {
-  const normalized = value.trim();
-  if (!normalized) {
-    return undefined;
-  }
-
-  return normalized.length > TOOL_FOCUS_SUMMARY_MAX_CHARS
-    ? `${normalized.slice(0, TOOL_FOCUS_SUMMARY_MAX_CHARS - 1)}…`
-    : normalized;
-}
-
-function formatToolCallLines(toolCall: ToolCallState, displayMode: ToolCallsDisplayMode): string[] {
-  const toolEmoji = "🛠️";
-  if (displayMode === "name") {
-    return [`${toolEmoji} ${toolCall.toolName}`];
-  }
-
-  const statusLabel = formatToolStatus(toolCall.status);
-  const statusText = statusLabel ? ` ${statusLabel}` : "";
-  if (toolCall.toolName === "read") {
-    const readSummary = toolCall.argsSummary ?? toolCall.resultSummary;
-    const readSuffix = readSummary ? ` : ${readSummary}` : "";
-    return [`${toolEmoji} ${toolCall.toolName}${readSuffix}`];
-  }
-
-  const primarySummary = toolCall.showOutputSummary
-    ? (toolCall.argsSummary ?? toolCall.resultSummary)
-    : (toolCall.resultSummary ?? toolCall.argsSummary);
-  const summary = primarySummary ? `: ${primarySummary}` : "";
-  const lines = [`${toolEmoji} ${toolCall.toolName}${statusText}${summary}`];
-
-  if (
-    toolCall.showOutputSummary &&
-    toolCall.argsSummary &&
-    toolCall.resultSummary
-  ) {
-    lines.push(`📤 output: ${toolCall.resultSummary}`);
-  }
-
-  return lines;
-}
-
 function normalizeToolCallsDisplayMode(mode: ToolCallsDisplayMode | boolean): ToolCallsDisplayMode {
   if (typeof mode === "boolean") {
     return mode ? "full" : "off";
@@ -1515,17 +1329,6 @@ function normalizeToolCallsDisplayMode(mode: ToolCallsDisplayMode | boolean): To
 
 function normalizeToolCallsVisibleCount(value: number): number {
   return Number.isSafeInteger(value) && value > 0 ? value : DEFAULT_VISIBLE_TOOL_CALLS;
-}
-
-function formatToolStatus(status: ToolCallState["status"]): string {
-  switch (status) {
-    case "running":
-      return "运行中";
-    case "done":
-      return "";
-    case "error":
-      return "失败";
-  }
 }
 
 function summarizeToolArgs(args: unknown): string | undefined {
@@ -1664,15 +1467,6 @@ function readNestedPreferredSummaryField(
   }
 
   return undefined;
-}
-
-function hasNamedSummaryField(value: unknown, key: string): boolean {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return false;
-  }
-
-  const field = (value as Record<string, unknown>)[key];
-  return typeof field === "string" && Boolean(field.trim());
 }
 
 function summarizeUnknownValue(value: unknown): string | undefined {

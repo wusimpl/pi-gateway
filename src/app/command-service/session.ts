@@ -2,6 +2,7 @@ import type { ConversationTarget } from "../../conversation.js";
 import {
   MEMORY_MIN_USER_TEXT_CHARS,
   MemoryModelUnavailableError,
+  MemoryExtractionError,
   type MemoryChange,
   type MemoryService,
 } from "../../pi/memory.js";
@@ -88,6 +89,7 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
         if (settings.enabled) {
           let memorySaved = false;
           let memoryChanges: MemoryChange[] = [];
+          let rawOutput = "";
           let lastError: unknown;
           for (let attempt = 1; attempt <= 2; attempt += 1) {
             try {
@@ -100,6 +102,7 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
               });
               memorySaved = true;
               memoryChanges = result.changes;
+              rawOutput = result.rawOutput;
               break;
             } catch (error) {
               lastError = error;
@@ -116,8 +119,11 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
           }
           if (!memorySaved) {
             await deps.sendTextReply(identity, conversationTarget, formatMemoryFailureReply(lastError, settings.model!));
-          } else if (memoryChanges.length > 0) {
-            await deps.sendTextReply(identity, conversationTarget, formatMemoryChangeReply(memoryChanges));
+          } else {
+            const status = memoryChanges.length > 0
+              ? formatMemoryChangeReply(memoryChanges)
+              : "本次记忆无需更新，将继续创建新会话。";
+            await deps.sendTextReply(identity, conversationTarget, appendMemoryOutput(status, rawOutput));
           }
         }
       }
@@ -318,11 +324,16 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
   };
 }
 
+function appendMemoryOutput(status: string, rawOutput: string, error?: unknown): string {
+  const output = rawOutput || `（未收到文本返回）${error ? `\n失败原因：${error instanceof Error ? error.message : String(error)}` : ""}`;
+  return `${status}\n\n记忆模型返回：\n${output}`;
+}
+
 function formatMemoryFailureReply(error: unknown, preference: ModelPreference): string {
-  if (error instanceof MemoryModelUnavailableError) {
-    return `本次记忆未保存：记忆模型 ${error.modelLabel} 与当前会话模型都不可用。\n请由 Super Admin 在机器人私聊中执行 /model memory 重新指定，或确认该模型鉴权是否有效。\n仍会继续创建新会话。`;
-  }
-  return `本次记忆未保存，将继续创建新会话。（记忆模型：${preference.provider}/${preference.id}）`;
+  const status = error instanceof MemoryModelUnavailableError
+    ? `本次记忆未保存：记忆模型 ${error.modelLabel} 与当前会话模型都不可用。\n请由 Super Admin 在机器人私聊中执行 /model memory 重新指定，或确认该模型鉴权是否有效。\n仍会继续创建新会话。`
+    : `本次记忆未保存，将继续创建新会话。（记忆模型：${preference.provider}/${preference.id}）`;
+  return appendMemoryOutput(status, error instanceof MemoryExtractionError ? error.rawOutput : "", error);
 }
 
 function formatMemoryChangeReply(changes: MemoryChange[]): string {
