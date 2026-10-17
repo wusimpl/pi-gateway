@@ -7,8 +7,7 @@ const envSchema = z.object({
   FEISHU_APP_ID: z.string().min(1, "FEISHU_APP_ID is required"),
   FEISHU_APP_SECRET: z.string().min(1, "FEISHU_APP_SECRET is required"),
   FEISHU_DOMAIN: z.enum(["feishu", "larksuite"]).default("feishu"),
-  FEISHU_AUDIO_TRANSCRIBE_PROVIDER: z.enum(["whisper", "sensevoice", "doubao"]).default("whisper"),
-  FEISHU_AUDIO_TRANSCRIBE_SCRIPT: z.string().default("~/.openclaw/skills/audio-transcribe/transcribe.sh"),
+  FEISHU_AUDIO_TRANSCRIBE_PROVIDER: z.enum(["doubao", "sensevoice"]).default("doubao"),
   FEISHU_AUDIO_TRANSCRIBE_LANGUAGE: z.string().default(""),
   FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON: z.string().default("python3"),
   FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_MODEL: z.string().default("iic/SenseVoiceSmall"),
@@ -119,7 +118,6 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
       "FEISHU_STEERING_REACTION_TYPE",
       result.data.FEISHU_STEERING_REACTION_TYPE,
     ),
-    FEISHU_AUDIO_TRANSCRIBE_SCRIPT: expandHomeDir(result.data.FEISHU_AUDIO_TRANSCRIBE_SCRIPT),
     FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON: expandHomeDir(
       result.data.FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON,
     ),

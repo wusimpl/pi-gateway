@@ -61,7 +61,7 @@ export function createRuntimeConfigStore(
   >,
 ): RuntimeConfigStore {
   let audioTranscribeProvider: AudioTranscribeProvider =
-    config.FEISHU_AUDIO_TRANSCRIBE_PROVIDER ?? "whisper";
+    config.FEISHU_AUDIO_TRANSCRIBE_PROVIDER ?? "doubao";
   let streamingEnabled = config.STREAMING_ENABLED ?? false;
   let p2pChatPolicy: P2PChatPolicy = config.FEISHU_P2P_CHAT_POLICY ?? "whitelist";
   let p2pChatAllowlist = normalizeStringList(config.FEISHU_P2P_CHAT_ALLOWLIST ?? []);

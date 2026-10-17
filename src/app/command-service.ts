@@ -99,7 +99,7 @@ interface CommandServiceDeps {
   groupUnmatchedMessageStore?: Pick<GroupUnmatchedMessageStore, "clear" | "count">;
   p2pSettingsStore?: Pick<P2PSettingsStore, "readP2PRoutingConfig" | "writeP2PRoutingConfig">;
   adminSettingsStore?: AdminSettingsStore;
-  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "extractAndPersist">;
+  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "isRetryableError" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
   selectMemoryModel?: (input: {
     identity: UserIdentity;

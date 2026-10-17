@@ -281,7 +281,6 @@ export async function transcribeAudioFile(
   options: Pick<
     FeishuMediaProcessingOptions,
     | "audioTranscribeProvider"
-    | "audioTranscribeScript"
     | "audioLanguage"
     | "audioTranscribeSenseVoicePython"
     | "audioTranscribeSenseVoiceModel"
@@ -294,33 +293,7 @@ export async function transcribeAudioFile(
     return transcribeAudioWithSenseVoice(audioPath, options);
   }
 
-  if (options.audioTranscribeProvider === "doubao") {
-    return transcribeAudioWithDoubao(audioPath, options, audioMimeType);
-  }
-
-  return transcribeAudioWithScript(audioPath, options);
-}
-
-async function transcribeAudioWithScript(
-  audioPath: string,
-  options: Pick<FeishuMediaProcessingOptions, "audioTranscribeScript" | "audioLanguage">,
-): Promise<string> {
-  const result = await execFileAsync(
-    "bash",
-    [options.audioTranscribeScript, audioPath, options.audioLanguage || "zh"],
-    {
-      encoding: "utf8",
-      timeout: EXTERNAL_PROCESS_TIMEOUT_MS,
-      maxBuffer: 10 * 1024 * 1024,
-    },
-  );
-
-  const transcript = result.stdout.trim();
-  if (!transcript) {
-    throw new Error("语音转写没有产出文本");
-  }
-
-  return transcript;
+  return transcribeAudioWithDoubao(audioPath, options, audioMimeType);
 }
 
 async function transcribeAudioWithSenseVoice(
@@ -460,7 +433,11 @@ function resolveDoubaoAudioConfig(
     }
   }
 
-  if (!normalizedMimeType || normalizedMimeType === "application/octet-stream") {
+  if (
+    !normalizedMimeType ||
+    normalizedMimeType === "application/octet-stream" ||
+    normalizedMimeType === "audio/octet-stream"
+  ) {
     const config = DOUBAO_AUDIO_CONFIG_BY_EXTENSION.get(normalizedExtension);
     if (config) {
       return config;

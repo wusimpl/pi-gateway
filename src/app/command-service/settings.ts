@@ -214,7 +214,6 @@ export function createSettingsCommandHandlers(deps: SettingsCommandHandlersDeps)
         question: `当前 provider：${deps.runtimeConfig.getAudioTranscribeProvider()}`,
         placeholder: "选择 provider",
         options: [
-          { label: "Whisper", value: "provider whisper" },
           { label: "SenseVoice", value: "provider sensevoice" },
           { label: "豆包", value: "provider doubao" },
         ],

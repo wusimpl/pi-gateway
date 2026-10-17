@@ -263,8 +263,7 @@ workspace 规则：
 
 | 变量 | 默认值 | 说明 |
 | --- | --- | --- |
-| `FEISHU_AUDIO_TRANSCRIBE_PROVIDER` | `whisper` | 语音转写：`whisper`、`sensevoice`、`doubao` |
-| `FEISHU_AUDIO_TRANSCRIBE_SCRIPT` | `~/.openclaw/skills/audio-transcribe/transcribe.sh` | whisper 外部转写脚本 |
+| `FEISHU_AUDIO_TRANSCRIBE_PROVIDER` | `doubao` | 语音转写：`doubao`（默认）、`sensevoice` |
 | `FEISHU_AUDIO_TRANSCRIBE_LANGUAGE` | 空 | 语音识别语言；常用 `zh` |
 | `FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON` | `python3` | SenseVoice Python 可执行文件 |
 | `FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_MODEL` | `iic/SenseVoiceSmall` | SenseVoice 模型名或本地路径 |
@@ -278,7 +277,6 @@ workspace 规则：
 
 语音处理逻辑：
 
-- `whisper`：调用外部 shell 脚本。
 - `sensevoice`：调用仓库内 `scripts/sensevoice_transcribe.py`。
 - `doubao`：调用火山引擎豆包 ASR 接口，仅支持 WAV、MP3、OGG/OPUS 等已适配格式。
 
@@ -428,7 +426,7 @@ http://127.0.0.1:8787/admin/
 | --- | --- |
 | `/stt` | 查看语音转写方式；仅 super admin 私聊可用 |
 | `/stt edit` | 用下拉框切换语音转写方式；仅 super admin 私聊可用 |
-| `/stt provider whisper|sensevoice|doubao` | 直接切换语音转写方式；仅 super admin 私聊可用 |
+| `/stt provider doubao|sensevoice` | 直接切换语音转写方式；仅 super admin 私聊可用 |
 | `/stream` | 查看全局默认流式回复状态；仅 super admin 私聊可用 |
 | `/stream edit` | 用下拉框设置全局默认流式回复；仅 super admin 私聊可用 |
 | `/stream on|off` | 直接设置全局默认流式回复；仅 super admin 私聊可用 |
@@ -757,7 +755,6 @@ Pi Gateway 启动时会调用 Pi 模型注册表自检。请先配置 Pi Code Ag
 
 按当前 provider 检查：
 
-- `whisper`：外部脚本路径和执行权限
 - `sensevoice`：Python 环境、依赖、模型路径、设备
 - `doubao`：API Key、音频格式、网络和接口返回 logid
 

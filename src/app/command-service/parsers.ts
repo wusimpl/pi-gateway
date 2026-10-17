@@ -370,14 +370,14 @@ export function parseSkillFolderArgs(
 
 export function parseSttProviderArgs(
   args: string,
-): { provider: "sensevoice" | "whisper" | "doubao"; error?: undefined } | { provider?: undefined; error: string } {
-  const matched = args.trim().match(/^provider\s+(sensevoice|whisper|doubao)$/i);
+): { provider: "sensevoice" | "doubao"; error?: undefined } | { provider?: undefined; error: string } {
+  const matched = args.trim().match(/^provider\s+(sensevoice|doubao)$/i);
   if (!matched) {
-    return { error: "用法：/stt provider sensevoice|whisper|doubao。" };
+    return { error: "用法：/stt provider sensevoice|doubao。" };
   }
 
   return {
-    provider: matched[1]!.toLowerCase() as "sensevoice" | "whisper" | "doubao",
+    provider: matched[1]!.toLowerCase() as "sensevoice" | "doubao",
   };
 }
 

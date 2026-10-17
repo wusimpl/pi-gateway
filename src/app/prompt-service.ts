@@ -39,7 +39,6 @@ interface PromptServiceDeps {
   config: Pick<
     Config,
     | "FEISHU_AUDIO_TRANSCRIBE_PROVIDER"
-    | "FEISHU_AUDIO_TRANSCRIBE_SCRIPT"
     | "FEISHU_AUDIO_TRANSCRIBE_LANGUAGE"
     | "FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON"
     | "FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_MODEL"
@@ -109,7 +108,6 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
     return {
       workspaceDir: getWorkspaceDir(identity, conversationTarget),
       audioTranscribeProvider,
-      audioTranscribeScript: deps.config.FEISHU_AUDIO_TRANSCRIBE_SCRIPT,
       audioLanguage: deps.config.FEISHU_AUDIO_TRANSCRIBE_LANGUAGE,
       audioTranscribeSenseVoicePython: deps.config.FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_PYTHON,
       audioTranscribeSenseVoiceModel: deps.config.FEISHU_AUDIO_TRANSCRIBE_SENSEVOICE_MODEL,

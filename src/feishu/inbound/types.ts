@@ -66,8 +66,7 @@ export interface DownloadedFeishuResource {
 
 export interface FeishuMediaProcessingOptions {
   workspaceDir: string;
-  audioTranscribeProvider: "whisper" | "sensevoice" | "doubao";
-  audioTranscribeScript: string;
+  audioTranscribeProvider: "doubao" | "sensevoice";
   audioLanguage: string;
   audioTranscribeSenseVoicePython: string;
   audioTranscribeSenseVoiceModel: string;

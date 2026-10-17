@@ -514,7 +514,7 @@ async function loadSettings() {
 
 function renderSettings(data) {
   settingStream.checked = data.streamingEnabled === true;
-  settingSttProvider.value = data.audioTranscribeProvider ?? "whisper";
+  settingSttProvider.value = data.audioTranscribeProvider ?? "doubao";
   settingReaction.checked = data.processingReactionEnabled === true;
   settingToolcalls.value = data.toolCallsDisplayMode ?? "off";
   settingSkillFolder.checked = data.skillFolderEnabled === true;

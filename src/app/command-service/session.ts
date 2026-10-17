@@ -1,8 +1,13 @@
 import type { ConversationTarget } from "../../conversation.js";
-import { MEMORY_MIN_USER_TEXT_CHARS, type MemoryChange, type MemoryService } from "../../pi/memory.js";
+import {
+  MEMORY_MIN_USER_TEXT_CHARS,
+  MemoryModelUnavailableError,
+  type MemoryChange,
+  type MemoryService,
+} from "../../pi/memory.js";
 import type { SkillStatsStore } from "../../pi/skill-stats.js";
 import type { MemorySettingsStore } from "../../storage/memory-settings.js";
-import type { UserIdentity } from "../../types.js";
+import type { ModelPreference, UserIdentity } from "../../types.js";
 import { handleBridgeCommand, type BridgeCommand } from "../commands.js";
 import { logger } from "../logger.js";
 import {
@@ -10,6 +15,7 @@ import {
   getCurrentThinkingLevel,
   getLoadedContextFiles,
   getLoadedSkills,
+  normalizeModelPreference,
 } from "./helpers.js";
 import { parsePageArg } from "./parsers.js";
 import { appendRecentHistory } from "./replies.js";
@@ -39,7 +45,7 @@ interface SessionCommandHandlersDeps extends TargetStateAccess {
   ): Promise<CommandSessionState>;
   getWorkspaceDir(identity: UserIdentity, conversationTarget?: ConversationTarget): string;
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
-  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "extractAndPersist">;
+  memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "isRetryableError" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings">;
   skillStatsStore?: Pick<SkillStatsStore, "listSkillUsage" | "reset">;
   sendTextReply: CommandReplySender;
@@ -82,6 +88,7 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
         if (settings.enabled) {
           let memorySaved = false;
           let memoryChanges: MemoryChange[] = [];
+          let lastError: unknown;
           for (let attempt = 1; attempt <= 2; attempt += 1) {
             try {
               const result = await deps.memoryService.extractAndPersist({
@@ -89,20 +96,26 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
                 workspaceDir: deps.getWorkspaceDir(identity, conversationTarget),
                 target: conversationTarget,
                 modelPreference: settings.model!,
+                fallbackPreference: normalizeModelPreference(oldSessionState.piSession.model),
               });
               memorySaved = true;
               memoryChanges = result.changes;
               break;
             } catch (error) {
+              lastError = error;
               logger.warn("持久化记忆提炼失败", {
                 attempt,
                 scopeKind: conversationTarget?.kind ?? "p2p",
                 error: String(error),
               });
+              // 缺模型、缺鉴权属于确定性配置错误，重试只会重复同一条日志
+              if (!deps.memoryService.isRetryableError(error)) {
+                break;
+              }
             }
           }
           if (!memorySaved) {
-            await deps.sendTextReply(identity, conversationTarget, "本次记忆未保存，将继续创建新会话。");
+            await deps.sendTextReply(identity, conversationTarget, formatMemoryFailureReply(lastError, settings.model!));
           } else if (memoryChanges.length > 0) {
             await deps.sendTextReply(identity, conversationTarget, formatMemoryChangeReply(memoryChanges));
           }
@@ -303,6 +316,13 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
     handleResumeCommand,
     handleSkillStatCommand,
   };
+}
+
+function formatMemoryFailureReply(error: unknown, preference: ModelPreference): string {
+  if (error instanceof MemoryModelUnavailableError) {
+    return `本次记忆未保存：记忆模型 ${error.modelLabel} 与当前会话模型都不可用。\n请由 Super Admin 在机器人私聊中执行 /model memory 重新指定，或确认该模型鉴权是否有效。\n仍会继续创建新会话。`;
+  }
+  return `本次记忆未保存，将继续创建新会话。（记忆模型：${preference.provider}/${preference.id}）`;
 }
 
 function formatMemoryChangeReply(changes: MemoryChange[]): string {

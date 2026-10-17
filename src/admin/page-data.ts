@@ -63,7 +63,7 @@ export interface AdminModelsPageData {
 export interface AdminSettingsPageData {
   targetKey: string;
   streamingEnabled: boolean;
-  audioTranscribeProvider: "whisper" | "sensevoice" | "doubao";
+  audioTranscribeProvider: "doubao" | "sensevoice";
   processingReactionEnabled: boolean;
   toolCallsDisplayMode: "off" | "name" | "focus" | "full";
   skillFolderEnabled: boolean;
@@ -219,7 +219,7 @@ export function createAdminPageDataService(deps: {
     return {
       targetKey: resolved.target.key,
       streamingEnabled: userState?.streamingEnabled ?? deps.runtimeConfig?.getStreamingEnabled() ?? false,
-      audioTranscribeProvider: deps.runtimeConfig?.getAudioTranscribeProvider() ?? "whisper",
+      audioTranscribeProvider: deps.runtimeConfig?.getAudioTranscribeProvider() ?? "doubao",
       processingReactionEnabled: Boolean(deps.runtimeConfig?.getProcessingReactionType()),
       toolCallsDisplayMode: userState?.toolCallsDisplayMode ?? "off",
       skillFolderEnabled: userState?.globalAgentsSkillsEnabled === true,
