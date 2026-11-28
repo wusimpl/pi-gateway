@@ -239,7 +239,11 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
           })
         : null;
       if (routingDecision) {
-        await piSession.setModel?.(routingDecision.model);
+        // 仅在会话当前模型缺失或与路由目标不一致时切换，避免重复写入 model_change 记录
+        const modelChanged = !isSameModel(piSession.model, routingDecision.model);
+        if (modelChanged) {
+          await piSession.setModel?.(routingDecision.model);
+        }
         applyUserPromptPreferences(piSession, userState);
         logger.info("模型路由完成", {
           openId,
@@ -248,6 +252,7 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
           difficulty: routingDecision.difficulty,
           slot: routingDecision.slot,
           targetModel: `${routingDecision.modelPreference.provider}/${routingDecision.modelPreference.id}`,
+          modelChanged,
           reasonCode: routingDecision.reasonCode,
           reason: routingDecision.reason,
         });
@@ -481,6 +486,17 @@ export function createPromptService(deps: PromptServiceDeps): PromptService {
     handleUserPrompt,
     queueRunningPrompt,
   };
+}
+
+function isSameModel(
+  current: { provider?: string; id?: string } | null | undefined,
+  target: { provider?: string; id?: string } | null | undefined,
+): boolean {
+  if (!current?.provider || !current?.id || !target?.provider || !target?.id) {
+    return false;
+  }
+
+  return current.provider === target.provider && current.id === target.id;
 }
 
 function applyUserPromptPreferences(
