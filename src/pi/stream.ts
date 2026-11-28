@@ -19,7 +19,7 @@ import {
 } from "../feishu/send.js";
 import { STOP_MESSAGE } from "../app/stop.js";
 import { dispatchGeneratedImagesFromText } from "./generated-images.js";
-import { formatToolCallsSection, toolActivityObject, toolActivityError, type ToolCallState } from "./tool-activity.js";
+import { formatToolCallsSection, toolBashDisplay, toolActivityObject, toolActivityError, type ToolCallState } from "./tool-activity.js";
 
 export interface PromptResult {
   /** 聚合的 assistant 文本 */
@@ -669,12 +669,19 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
               separateNextAssistantText = true;
             }
             if (showToolCallsInReply) {
+              const command = event.toolName === "bash" && event.args && typeof event.args === "object" && !Array.isArray(event.args)
+                ? (event.args as Record<string, unknown>).command
+                : undefined;
+              const bashDisplay = typeof command === "string"
+                ? toolBashDisplay(command, session.sessionManager.getCwd())
+                : undefined;
               toolCallMap.set(event.toolCallId, {
                 toolCallId: event.toolCallId,
                 toolName: event.toolName,
                 status: "running",
+                verb: bashDisplay?.verb,
                 argsSummary: summarizeToolArgs(event.args),
-                object: toolActivityObject(event.toolName, event.args, session.sessionManager.getCwd()),
+                object: bashDisplay?.object ?? toolActivityObject(event.toolName, event.args, session.sessionManager.getCwd()),
               });
               queueStreamingFlush(true);
             }

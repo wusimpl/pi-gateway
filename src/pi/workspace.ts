@@ -7,7 +7,7 @@ import type { UserIdentity } from "../types.js";
 const DEFAULT_WORKSPACE_ROOT = join(homedir(), "code", "pi-workspace");
 const DEFAULT_AGENTS_CONTENT = `# 当前聊天工作区规则
 
-本文件只保存当前工作区的项目级规则。跨会话用户背景、长期目标、偏好、持续项目和长期约束应维护在根目录 \`MEMORY.md\`，不得与本文件混用。
+本文件只保存当前工作区的项目级规则，不得与跨会话记忆混用。根目录 \`MEMORY.json\` 为网关管理的记忆数据，\`MEMORY.md\` 为自动生成的只读视图。主助手仅可读取，不得修改二者；记忆在 /new 时提炼并经用户确认后保存。
 `;
 
 export interface WorkspaceService {

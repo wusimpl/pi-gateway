@@ -42,6 +42,7 @@ import { createGrokSearchExtension } from "./pi/extensions/grok-search.js";
 import { createWebSearchExtension } from "./pi/extensions/web-search.js";
 import { createFirecrawlExtension } from "./pi/extensions/firecrawl.js";
 import { createMemoryService } from "./pi/memory.js";
+import { createMemoryChangesConfirmer } from "./feishu/memory-confirmation.js";
 import { createModelRouter } from "./pi/model-routing.js";
 import { findAvailableModel, listAvailableModels } from "./pi/models.js";
 import { createPiRuntime, type PiRuntime } from "./pi/runtime.js";
@@ -133,6 +134,7 @@ async function main() {
   const choiceInteractionStore = createFeishuChoiceInteractionStore();
   const memoryModelSelector = createFeishuMemoryModelSelector(feishuMessenger, choiceInteractionStore);
   const commandSelector = createFeishuCommandSelector(feishuMessenger, choiceInteractionStore);
+  const confirmMemoryChanges = createMemoryChangesConfirmer(feishuMessenger, choiceInteractionStore);
 
   let cronService: CronService | null = null;
   const deferredCronRunService = createDeferredCronRunService({
@@ -274,6 +276,7 @@ async function main() {
     adminSettingsStore,
     memoryService,
     memorySettingsStore,
+    confirmMemoryChanges: interactive ? confirmMemoryChanges : undefined,
     selectMemoryModel: interactive ? (input) => memoryModelSelector.select(input) : undefined,
     selectCommandOption: interactive ? (input) => commandSelector.select(input) : undefined,
   });

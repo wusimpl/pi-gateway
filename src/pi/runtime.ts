@@ -19,6 +19,7 @@ import { logger } from "../app/logger.js";
 import { createGroupWorkspaceFilesExtension } from "./extensions/group-workspace-files.js";
 import { createRuntimeMetadataExtension } from "./extensions/runtime-metadata.js";
 import { installGatewayToolFilter } from "./tool-filter.js";
+import { syncMemoryView } from "./memory-store.js";
 
 export interface PiSessionResourceOptions {
   loadGlobalAgentsSkills?: boolean;
@@ -78,6 +79,7 @@ export function createPiRuntime(options: CreatePiRuntimeOptions = {}): PiRuntime
   });
 
   async function createResourceLoader(cwd: string, resourceOptions?: PiSessionResourceOptions) {
+    await syncMemoryView(cwd);
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir: getAgentDir(),

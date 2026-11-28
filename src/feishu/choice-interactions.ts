@@ -110,7 +110,7 @@ export function createFeishuChoiceInteractionStore(): FeishuChoiceInteractionSto
       return buildFeishuChoiceActionToast("warning", "这不是你的选择卡片。");
     }
 
-    if (action.optionValue === FEISHU_CHOICE_CANCEL_VALUE) {
+    if (action.optionValue === FEISHU_CHOICE_CANCEL_VALUE && !action.optionValues?.length) {
       settle(action.requestId, {
         status: "cancelled",
         request_id: action.requestId,

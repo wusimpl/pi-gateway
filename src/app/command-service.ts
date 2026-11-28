@@ -101,6 +101,7 @@ interface CommandServiceDeps {
   adminSettingsStore?: AdminSettingsStore;
   memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "isRetryableError" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings" | "writeMemorySettings">;
+  confirmMemoryChanges?: import("../feishu/memory-confirmation.js").MemoryChangesConfirmer;
   selectMemoryModel?: (input: {
     identity: UserIdentity;
     models: AvailableModelInfo[];
@@ -427,6 +428,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     isConversationLocked,
     memoryService: deps.memoryService,
     memorySettingsStore: deps.memorySettingsStore,
+    confirmMemoryChanges: deps.confirmMemoryChanges,
     skillStatsStore: deps.skillStatsStore,
     sendTextReply,
     sendCommandReply,

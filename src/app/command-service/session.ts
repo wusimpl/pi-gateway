@@ -1,9 +1,11 @@
 import type { ConversationTarget } from "../../conversation.js";
+import type { MemoryChangesConfirmer } from "../../feishu/memory-confirmation.js";
 import {
   MEMORY_MIN_USER_TEXT_CHARS,
   MemoryModelUnavailableError,
   MemoryExtractionError,
   type MemoryChange,
+  type MemoryPersistenceResult,
   type MemoryService,
 } from "../../pi/memory.js";
 import type { SkillStatsStore } from "../../pi/skill-stats.js";
@@ -48,6 +50,7 @@ interface SessionCommandHandlersDeps extends TargetStateAccess {
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
   memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "isRetryableError" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings">;
+  confirmMemoryChanges?: MemoryChangesConfirmer;
   skillStatsStore?: Pick<SkillStatsStore, "listSkillUsage" | "reset">;
   sendTextReply: CommandReplySender;
   sendCommandReply: CommandReplySender;
@@ -87,10 +90,9 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
         }
         // settings.enabled === false 时跨会话记忆提取已全局关闭，直接新建会话
         if (settings.enabled) {
-          let memorySaved = false;
-          let memoryChanges: MemoryChange[] = [];
-          let rawOutput = "";
+          let memoryResult: MemoryPersistenceResult | undefined;
           let lastError: unknown;
+          let extractionNoticeSent = false;
           for (let attempt = 1; attempt <= 2; attempt += 1) {
             try {
               const result = await deps.memoryService.extractAndPersist({
@@ -99,10 +101,18 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
                 target: conversationTarget,
                 modelPreference: settings.model!,
                 fallbackPreference: normalizeModelPreference(oldSessionState.piSession.model),
+                sessionId: oldSessionState.activeSessionId,
+                onExtractionStart: async () => {
+                  if (extractionNoticeSent) return;
+                  await deps.sendTextReply(identity, conversationTarget, "提炼记忆中…");
+                  extractionNoticeSent = true;
+                },
+                confirmChanges: async (changes) => {
+                  if (!deps.confirmMemoryChanges) throw new Error("MEMORY_CONFIRMATION_UNAVAILABLE");
+                  return deps.confirmMemoryChanges({ identity, conversationTarget, changes });
+                },
               });
-              memorySaved = true;
-              memoryChanges = result.changes;
-              rawOutput = result.rawOutput;
+              memoryResult = result;
               break;
             } catch (error) {
               lastError = error;
@@ -117,14 +127,14 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
               }
             }
           }
-          if (!memorySaved) {
-            await deps.sendTextReply(identity, conversationTarget, formatMemoryFailureReply(lastError, settings.model!));
-          } else {
-            const status = memoryChanges.length > 0
-              ? formatMemoryChangeReply(memoryChanges)
-              : "本次记忆无需更新，将继续创建新会话。";
-            await deps.sendTextReply(identity, conversationTarget, appendMemoryOutput(status, rawOutput));
-          }
+          const reply = !memoryResult
+            ? formatMemoryFailureReply(lastError)
+            : memoryResult.status === "changed"
+              ? formatMemoryChangeReply(memoryResult.changes)
+              : memoryResult.status === "skipped"
+                ? memoryResult.reason
+                : `记忆未更新：${memoryResult.reason.trim() || "没有需要新增或修改的长期记忆。"}`;
+          await deps.sendTextReply(identity, conversationTarget, reply);
         }
       }
     }
@@ -324,29 +334,38 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
   };
 }
 
-function appendMemoryOutput(status: string, rawOutput: string, error?: unknown): string {
-  const output = rawOutput || `（未收到文本返回）${error ? `\n失败原因：${error instanceof Error ? error.message : String(error)}` : ""}`;
-  return `${status}\n\n记忆模型返回：\n${output}`;
-}
-
-function formatMemoryFailureReply(error: unknown, preference: ModelPreference): string {
-  const status = error instanceof MemoryModelUnavailableError
-    ? `本次记忆未保存：记忆模型 ${error.modelLabel} 与当前会话模型都不可用。\n请由 Super Admin 在机器人私聊中执行 /model memory 重新指定，或确认该模型鉴权是否有效。\n仍会继续创建新会话。`
-    : `本次记忆未保存，将继续创建新会话。（记忆模型：${preference.provider}/${preference.id}）`;
-  return appendMemoryOutput(status, error instanceof MemoryExtractionError ? error.rawOutput : "", error);
+function formatMemoryFailureReply(error: unknown): string {
+  let reason: string;
+  const cause = error instanceof MemoryExtractionError ? error.cause : error;
+  const message = cause instanceof Error ? cause.message : String(cause);
+  if (error instanceof MemoryModelUnavailableError) {
+    reason = "记忆模型与当前会话模型均不可用，请检查模型配置或鉴权。";
+  } else if (message === "MEMORY_VIEW_SYNC_FAILED") {
+    return "记忆已写入 JSON，但阅读视图生成失败；请查看网关日志。";
+  } else if (message === "MEMORY_BASELINE_CHANGED") {
+    reason = "确认期间记忆已变化，本次未覆盖新内容。";
+  } else if (message.startsWith("MEMORY_CONFIRMATION_")) {
+    reason = "无法完成记忆确认，本次未写入。";
+  } else if (message === "SENSITIVE_MEMORY_CONTENT") {
+    reason = "内容包含疑似敏感信息，已阻止写入。";
+  } else if (message.startsWith("INVALID_MEMORY_")) {
+    reason = "模型返回的记忆格式不符合要求。";
+  } else if (cause && typeof cause === "object" && "code" in cause
+    && ["ENOENT", "EACCES", "EPERM", "ENOSPC", "EROFS"].includes(String(cause.code))) {
+    reason = "记忆文件写入失败，原有记忆未改动。";
+  } else if (cause instanceof Error && ["TimeoutError", "AbortError"].includes(cause.name)) {
+    reason = "记忆模型请求超时或被中止。";
+  } else {
+    reason = "记忆提取失败，请查看网关日志。";
+  }
+  return `记忆未保存：${reason}`;
 }
 
 function formatMemoryChangeReply(changes: MemoryChange[]): string {
-  const visibleChanges = changes.slice(0, 3);
-  const lines = [
-    "🧠 已更新跨会话记忆",
-    ...visibleChanges.map((change) => `• ${formatMemoryChangeKind(change.kind)}：${change.text}`),
-  ];
-  if (changes.length > visibleChanges.length) {
-    lines.push(`• 另有 ${changes.length - visibleChanges.length} 条变化`);
-  }
-  lines.push("新会话将自动沿用。");
-  return lines.join("\n");
+  return [
+    `已保存 ${changes.length} 条记忆：`,
+    ...changes.map((change) => `• ${change.kind === "added" ? "" : `${formatMemoryChangeKind(change.kind)}：`}${change.text}`),
+  ].join("\n");
 }
 
 function formatMemoryChangeKind(kind: MemoryChange["kind"]): string {
