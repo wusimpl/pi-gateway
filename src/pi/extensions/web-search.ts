@@ -46,10 +46,29 @@ interface TavilyErrorResponse {
   detail?: { error?: string } | string;
 }
 
+interface FormattedSearchResult {
+  title: string;
+  url: string;
+  snippet: string;
+  score?: number;
+}
+
+interface WebSearchPayload {
+  query: string;
+  resultCount: number;
+  results: FormattedSearchResult[];
+  truncated?: boolean;
+  answer?: string;
+}
+
 const DEFAULT_BASE_URL = "https://api.tavily.com";
-const DEFAULT_LIMIT = 10;
+const DEFAULT_LIMIT = 6;
 const MAX_LIMIT = 20;
 const MIN_LIMIT = 1;
+const MAX_TITLE_CHARS = 240;
+const MAX_SNIPPET_CHARS = 600;
+const MAX_ANSWER_CHARS = 1200;
+const MAX_OUTPUT_CHARS = 8000;
 
 // ISO 3166-1 alpha-2 代码 → Tavily country 枚举（英文国家名）
 const COUNTRY_MAP: Record<string, string> = {
@@ -87,15 +106,169 @@ const COUNTRY_MAP: Record<string, string> = {
   ae: "united arab emirates",
 };
 
-function toToolResult(details: unknown) {
+function toToolResult<T>(payload: T, details: unknown = payload) {
   return {
     content: [
       {
         type: "text" as const,
-        text: JSON.stringify(details, null, 2),
+        text: JSON.stringify(payload),
       },
     ],
     details,
+  };
+}
+
+// 合并多余连续空白，减少无意义的换行和空格占用的上下文预算
+function normalizeWhitespace(value: unknown): string {
+  if (typeof value !== "string") return "";
+  return value.replace(/\s+/g, " ").trim();
+}
+
+// 按字符上限截断文本，避免切开 UTF-16 代理对，超长时追加省略号
+function truncateText(text: string, maxChars: number): string {
+  if (maxChars <= 0) return "";
+  if (text.length <= maxChars) return text;
+  if (maxChars === 1) return "…";
+
+  let sliceEnd = maxChars - 1;
+  const lastCode = text.charCodeAt(sliceEnd - 1);
+  if (lastCode >= 0xd800 && lastCode <= 0xdbff) {
+    sliceEnd -= 1;
+  }
+
+  const prefix = text.slice(0, Math.max(0, sliceEnd)).trimEnd();
+  return `${prefix}…`;
+}
+
+function formatScore(value: unknown): number | undefined {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return undefined;
+  }
+  const rounded = Math.round(value * 100) / 100;
+  return Object.is(rounded, -0) ? 0 : rounded;
+}
+
+function formatSearchResult(result: TavilyResult): FormattedSearchResult {
+  const formatted: FormattedSearchResult = {
+    title: truncateText(normalizeWhitespace(result.title), MAX_TITLE_CHARS),
+    url: typeof result.url === "string" ? result.url.trim() : "",
+    snippet: truncateText(normalizeWhitespace(result.content), MAX_SNIPPET_CHARS),
+  };
+  const score = formatScore(result.score);
+  if (score !== undefined) {
+    formatted.score = score;
+  }
+  return formatted;
+}
+
+function createSearchPayload(
+  query: string,
+  results: FormattedSearchResult[],
+  truncated: boolean,
+  answer?: string,
+): WebSearchPayload {
+  const payload: WebSearchPayload = {
+    query,
+    resultCount: results.length,
+    results,
+  };
+  if (truncated) {
+    payload.truncated = true;
+  }
+  if (answer) {
+    payload.answer = answer;
+  }
+  return payload;
+}
+
+// 当单条结果导致总输出超预算时，通过二分缩减其 snippet 以适配剩余字符预算
+function fitSingleResultToBudget(
+  query: string,
+  item: FormattedSearchResult,
+  answer?: string,
+): FormattedSearchResult | undefined {
+  const withoutSnippet: FormattedSearchResult = { ...item, snippet: "" };
+  if (JSON.stringify(createSearchPayload(query, [withoutSnippet], true, answer)).length > MAX_OUTPUT_CHARS) {
+    return undefined;
+  }
+
+  let low = 0;
+  let high = item.snippet.length;
+  let best: FormattedSearchResult = withoutSnippet;
+
+  while (low <= high) {
+    const mid = Math.floor((low + high) / 2);
+    const candidate: FormattedSearchResult = {
+      ...item,
+      snippet: truncateText(item.snippet, mid),
+    };
+    const size = JSON.stringify(createSearchPayload(query, [candidate], true, answer)).length;
+    if (size <= MAX_OUTPUT_CHARS) {
+      best = candidate;
+      low = mid + 1;
+    } else {
+      high = mid - 1;
+    }
+  }
+
+  return best;
+}
+
+// 按总字符预算裁剪搜索结果，优先保留靠前的高分结果
+function buildSearchOutput(
+  query: string,
+  rawResults: TavilyResult[],
+  rawAnswer?: string,
+): { payload: WebSearchPayload; details: Record<string, unknown> } {
+  const formattedResults = rawResults.map(formatSearchResult);
+  let answer = rawAnswer ? truncateText(normalizeWhitespace(rawAnswer), MAX_ANSWER_CHARS) : undefined;
+  if (answer === "") {
+    answer = undefined;
+  }
+
+  const fullPayload = createSearchPayload(query, formattedResults, false, answer);
+  if (JSON.stringify(fullPayload).length <= MAX_OUTPUT_CHARS) {
+    return {
+      payload: fullPayload,
+      details: { ...fullPayload },
+    };
+  }
+
+  // 若 answer 本身导致空结果都超预算，先移除 answer 避免挤占核心结果空间
+  if (answer && JSON.stringify(createSearchPayload(query, [], true, answer)).length > MAX_OUTPUT_CHARS) {
+    answer = undefined;
+  }
+
+  const selected: FormattedSearchResult[] = [];
+  for (const item of formattedResults) {
+    const candidate = [...selected, item];
+    const candidatePayload = createSearchPayload(query, candidate, true, answer);
+    if (JSON.stringify(candidatePayload).length <= MAX_OUTPUT_CHARS) {
+      selected.push(item);
+      continue;
+    }
+
+    // 首条即超预算时尝试压缩首条摘要；若仍有 answer 占空间则先移除 answer
+    if (selected.length === 0) {
+      let fitted = fitSingleResultToBudget(query, item, answer);
+      if (!fitted && answer) {
+        answer = undefined;
+        fitted = fitSingleResultToBudget(query, item, undefined);
+      }
+      if (fitted) {
+        selected.push(fitted);
+      }
+    }
+    break;
+  }
+
+  const payload = createSearchPayload(query, selected, true, answer);
+  return {
+    payload,
+    details: {
+      ...payload,
+      rawResultCount: formattedResults.length,
+    },
   };
 }
 
@@ -169,7 +342,7 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
     ],
     parameters: Type.Object({
       query: Type.String({ description: "搜索关键词。" }),
-      limit: Type.Optional(Type.Number({ description: "返回结果数，1-20，默认 10。" })),
+      limit: Type.Optional(Type.Number({ description: "返回结果数，1-20，默认 6。" })),
       language: Type.Optional(Type.String({ description: "语言代码，例如 zh-CN、en-US。Tavily 暂不支持，忽略。" })),
       country: Type.Optional(Type.String({ description: "地区代码，例如 cn、us（仅 general 搜索生效）。" })),
       freshness: Type.Optional(
@@ -255,22 +428,9 @@ export function createWebSearchExtension(options: WebSearchOptions = {}): Extens
       }
 
       const results = data.results ?? [];
+      const { payload, details } = buildSearchOutput(query, results, data.answer);
 
-      return toToolResult({
-        query,
-        resultCount: results.length,
-        totalResults: results.length,
-        results: results.map((r) => ({
-          title: r.title,
-          url: r.url,
-          snippet: r.content,
-          publishedDate: null,
-          engine: "tavily",
-          category: topic,
-          score: r.score,
-        })),
-        answer: data.answer?.trim() ? data.answer : undefined,
-      });
+      return toToolResult(payload, details);
     },
   });
 
