@@ -73,18 +73,21 @@ export function createPiRuntime(options: CreatePiRuntimeOptions = {}): PiRuntime
     createRuntimeMetadataExtension(),
     createGroupWorkspaceFilesExtension(),
   ];
-  const agentsFilesOverride = createAgentsFilesOverride({
+  const agentsFilesOptions = {
     disableGlobalAgents: options.disableGlobalAgents === true,
     gatewayAgentsFile: options.gatewayAgentsFile,
-  });
+  };
 
   async function createResourceLoader(cwd: string, resourceOptions?: PiSessionResourceOptions) {
-    await syncMemoryView(cwd);
+    const memoryStore = await syncMemoryView(cwd);
+    const memoryFile = memoryStore.entries.length > 0
+      ? readMemoryContextFile(join(cwd, "MEMORY.md"))
+      : null;
     const resourceLoader = new DefaultResourceLoader({
       cwd,
       agentDir: getAgentDir(),
       extensionFactories,
-      agentsFilesOverride,
+      agentsFilesOverride: createAgentsFilesOverride({ ...agentsFilesOptions, memoryFile }),
       skillsOverride: createSkillsOverride(resourceOptions),
     });
     await resourceLoader.reload();
@@ -212,8 +215,9 @@ function isRetryableStreamInterruption(message: RetryableMessage): boolean {
 function createAgentsFilesOverride(options: {
   disableGlobalAgents: boolean;
   gatewayAgentsFile?: string;
+  memoryFile?: { path: string; content: string } | null;
 }) {
-  if (!options.disableGlobalAgents && !options.gatewayAgentsFile) {
+  if (!options.disableGlobalAgents && !options.gatewayAgentsFile && !options.memoryFile) {
     return undefined;
   }
 
@@ -229,22 +233,44 @@ function createAgentsFilesOverride(options: {
       ? base.agentsFiles.filter((file) => !globalContextFiles.has(resolve(file.path)))
       : [...base.agentsFiles];
 
-    if (!gatewayAgentsFile || agentsFiles.some((file) => resolve(file.path) === gatewayAgentsFile)) {
-      return { agentsFiles };
+    if (gatewayAgentsFile && !agentsFiles.some((file) => resolve(file.path) === gatewayAgentsFile)) {
+      const gatewayAgents = readGatewayAgentsFile(gatewayAgentsFile);
+      if (gatewayAgents) {
+        const firstProjectIndex = agentsFiles.findIndex(
+          (file) => !globalContextFiles.has(resolve(file.path)),
+        );
+        const insertIndex = firstProjectIndex === -1 ? agentsFiles.length : firstProjectIndex;
+        agentsFiles.splice(insertIndex, 0, gatewayAgents);
+      }
     }
 
-    const gatewayAgents = readGatewayAgentsFile(gatewayAgentsFile);
-    if (!gatewayAgents) {
-      return { agentsFiles };
+    // 持久化记忆始终放在已有上下文文件之后，避免改变 AGENTS.md 的发现顺序。
+    const memoryFile = options.memoryFile;
+    if (memoryFile) {
+      const memoryPath = resolve(memoryFile.path);
+      for (let index = agentsFiles.length - 1; index >= 0; index--) {
+        if (resolve(agentsFiles[index].path) === memoryPath) {
+          agentsFiles.splice(index, 1);
+        }
+      }
+      agentsFiles.push(memoryFile);
     }
-
-    const firstProjectIndex = agentsFiles.findIndex(
-      (file) => !globalContextFiles.has(resolve(file.path)),
-    );
-    const insertIndex = firstProjectIndex === -1 ? agentsFiles.length : firstProjectIndex;
-    agentsFiles.splice(insertIndex, 0, gatewayAgents);
     return { agentsFiles };
   };
+}
+
+function readMemoryContextFile(path: string): { path: string; content: string } | null {
+  if (!existsSync(path)) {
+    return null;
+  }
+
+  try {
+    const content = readFileSync(path, "utf-8");
+    return content.trim() ? { path, content } : null;
+  } catch (err) {
+    logger.warn("MEMORY.md 读取失败，已跳过上下文注入", { path, error: String(err) });
+    return null;
+  }
 }
 
 function readGatewayAgentsFile(path: string): { path: string; content: string } | null {
