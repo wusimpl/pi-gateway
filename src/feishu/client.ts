@@ -4,6 +4,7 @@ import { logger } from "../app/logger.js";
 
 export type FeishuMessageEventHandler = (data: Record<string, unknown>) => Promise<void>;
 export type FeishuCardActionHandler = (data: Record<string, unknown>) => Promise<unknown> | unknown;
+export type FeishuBotMenuEventHandler = (data: Record<string, unknown>) => Promise<void>;
 
 export interface FeishuConnection {
   client: lark.Client;
@@ -12,6 +13,7 @@ export interface FeishuConnection {
   startMessageConnection(
     handler: FeishuMessageEventHandler,
     cardActionHandler?: FeishuCardActionHandler,
+    botMenuHandler?: FeishuBotMenuEventHandler,
   ): Promise<void>;
 }
 
@@ -59,6 +61,7 @@ export function createFeishuConnection(config: Config): FeishuConnection {
   async function startMessageConnection(
     handler: FeishuMessageEventHandler,
     cardActionHandler?: FeishuCardActionHandler,
+    botMenuHandler?: FeishuBotMenuEventHandler,
   ): Promise<void> {
     eventDispatcher.register({
       // 反应事件：当前无需业务处理，注册空 handler 消除 SDK warn 日志
@@ -77,6 +80,20 @@ export function createFeishuConnection(config: Config): FeishuConnection {
           .then(() => handler(data))
           .catch((err) => {
             logger.error("处理飞书消息时出错", { error: String(err) });
+          });
+      },
+      "application.bot.menu_v6": (data: Record<string, unknown>) => {
+        logger.debug("收到飞书机器人自定义菜单事件", {
+          topLevelKeys: Object.keys(data),
+          hasEvent: typeof data.event === "object" && data.event !== null,
+        });
+
+        if (!botMenuHandler) return;
+        // 与消息事件一致，长连接立即确认，实际逻辑后台异步执行
+        void Promise.resolve()
+          .then(() => botMenuHandler(data))
+          .catch((err) => {
+            logger.error("处理飞书机器人菜单事件时出错", { error: String(err) });
           });
       },
       "card.action.trigger": (data: Record<string, unknown>) => handleCardActionEvent(data, cardActionHandler),

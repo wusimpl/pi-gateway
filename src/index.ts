@@ -29,8 +29,16 @@ import { createFeishuResourceDownloader, type FeishuResourceClient } from "./fei
 import { createFeishuMessenger, type FeishuApiClient } from "./feishu/send.js";
 import { createFeishuChoiceInteractionStore } from "./feishu/choice-interactions.js";
 import { buildFeishuChoiceActionToast, parseFeishuChoiceCardAction } from "./feishu/choice-card.js";
+import {
+  buildFeishuModelSwitchCardResponse,
+  parseFeishuModelSwitchCardAction,
+} from "./feishu/model-switch-card.js";
+import { parseFeishuBotMenuEvent, resolveFeishuBotMenuAction } from "./feishu/bot-menu.js";
 import { createFeishuMemoryModelSelector } from "./feishu/model-selector.js";
 import { createFeishuCommandSelector } from "./feishu/command-selector.js";
+import { createP2PConversationTarget } from "./conversation.js";
+import { isSuperAdminOpenId } from "./app/access-control.js";
+import { canRunBridgeCommand } from "./app/command-permissions.js";
 import { createAskUserChoiceExtension } from "./pi/extensions/ask-user-choice.js";
 import { createFeishuDocsExtension } from "./pi/extensions/feishu-docs.js";
 import { createFeishuFilesExtension } from "./pi/extensions/feishu-files.js";
@@ -279,6 +287,12 @@ async function main() {
     confirmMemoryChanges: interactive ? confirmMemoryChanges : undefined,
     selectMemoryModel: interactive ? (input) => memoryModelSelector.select(input) : undefined,
     selectCommandOption: interactive ? (input) => commandSelector.select(input) : undefined,
+    sendInteractiveCard: interactive
+      ? (identity, conversationTarget, content) =>
+          conversationTarget && conversationTarget.kind !== "p2p"
+            ? feishuMessenger.sendFeishuMessageToTarget(conversationTarget, "interactive", content)
+            : feishuMessenger.sendFeishuMessage(identity.openId, "interactive", content)
+      : undefined,
   });
   const commandService = createCommandServiceWithMessenger(feishuMessenger, true);
   const promptService = createPromptService({
@@ -348,17 +362,128 @@ async function main() {
 
   registerShutdown(sessionService, runtimeState, cronService, adminServer);
 
+  const isP2PMenuAllowed = async (openId: string): Promise<boolean> => {
+    if (isSuperAdminOpenId(openId)) {
+      return true;
+    }
+    const persisted = await p2pSettingsStore.readP2PRoutingConfig();
+    const p2pConfig = persisted ?? runtimeConfig.getP2PRoutingConfig();
+    if (p2pConfig.FEISHU_P2P_CHAT_POLICY === "all") {
+      return true;
+    }
+    return p2pConfig.FEISHU_P2P_CHAT_ALLOWLIST.includes(openId);
+  };
+
+  const adminResolver = {
+    isAdmin: async (openId: string) => {
+      const ids = await adminSettingsStore.readAdminOpenIds();
+      return ids.includes(openId);
+    },
+  };
+
   try {
-    await feishuConnection.startMessageConnection(router.handleFeishuMessage, async (data) => {
-      const action = parseFeishuChoiceCardAction(data);
-      if (!action) return undefined;
-      try {
-        return choiceInteractionStore.handleCardAction(action);
-      } catch (err) {
-        logger.error("飞书选择卡片回调处理失败", { error: String(err) });
-        return buildFeishuChoiceActionToast("error", "选择处理失败，请稍后重试。");
-      }
-    });
+    await feishuConnection.startMessageConnection(
+      router.handleFeishuMessage,
+      async (data) => {
+        const modelSwitchAction = parseFeishuModelSwitchCardAction(data);
+        if (modelSwitchAction) {
+          try {
+            return await commandService.handleModelSwitchCardAction(modelSwitchAction);
+          } catch (err) {
+            logger.error("飞书模型切换卡片回调处理失败", { error: String(err) });
+            return buildFeishuModelSwitchCardResponse("error", "模型切换失败，请稍后重试。");
+          }
+        }
+
+        const action = parseFeishuChoiceCardAction(data);
+        if (!action) return undefined;
+        try {
+          return choiceInteractionStore.handleCardAction(action);
+        } catch (err) {
+          logger.error("飞书选择卡片回调处理失败", { error: String(err) });
+          return buildFeishuChoiceActionToast("error", "选择处理失败，请稍后重试。");
+        }
+      },
+      async (data) => {
+        const menuEvent = parseFeishuBotMenuEvent(data);
+        if (!menuEvent) {
+          logger.debug("忽略无效的飞书机器人菜单事件");
+          return;
+        }
+
+        const dedupeKey = menuEvent.eventId
+          ? `bot_menu:${menuEvent.eventId}`
+          : `bot_menu:${menuEvent.identity.openId}:${menuEvent.eventKey}:${menuEvent.timestamp ?? ""}`;
+        if (runtimeState.isDuplicate(dedupeKey)) {
+          logger.debug("重复机器人菜单事件已忽略", { dedupeKey });
+          return;
+        }
+
+        const { identity, eventKey } = menuEvent;
+        if (!await isP2PMenuAllowed(identity.openId)) {
+          logger.warn("非允许用户点击机器人自定义菜单，已忽略", {
+            openId: identity.openId,
+            eventKey,
+          });
+          return;
+        }
+
+        const target = createP2PConversationTarget(identity.openId);
+        if (!target) return;
+
+        logger.info("收到机器人自定义菜单点击", {
+          openId: identity.openId,
+          eventKey,
+        });
+
+        const menuAction = resolveFeishuBotMenuAction(eventKey);
+        if (menuAction.kind === "open_model_panel") {
+          await commandService.openModelSwitchPanel(identity, target);
+          return;
+        }
+        if (menuAction.kind === "switch_model") {
+          await commandService.handleBridgeCommand(
+            identity,
+            { name: "model", args: menuAction.modelRef },
+            target,
+          );
+          return;
+        }
+        if (menuAction.kind === "set_thinking") {
+          await commandService.handleBridgeCommand(
+            identity,
+            { name: "settings", args: `think ${menuAction.level}` },
+            target,
+          );
+          return;
+        }
+        if (menuAction.kind === "toggle_route") {
+          const userState = await userStateStore.readUserState(identity.openId);
+          const nextArg = userState?.modelRouting?.enabled ? "off" : "on";
+          await commandService.handleBridgeCommand(
+            identity,
+            { name: "route", args: nextArg },
+            target,
+          );
+          return;
+        }
+        if (menuAction.kind === "bridge_command") {
+          if (!await canRunBridgeCommand(identity, menuAction.command, target, feishuChatInfoService, adminResolver)) {
+            await commandService.handleUnauthorizedBridgeCommand(identity, menuAction.command, target);
+            return;
+          }
+          await commandService.handleBridgeCommand(identity, menuAction.command, target);
+          return;
+        }
+
+        // 未预设的 event_key：给出清晰提示并打开模型切换面板，方便调试
+        await feishuMessenger.sendTextMessage(
+          identity.openId,
+          `收到自定义菜单事件「${menuAction.eventKey}」。如需配置常用菜单，可将事件 Key 设为 switch_model、model:<模型名>、think:<强度>、new、status、stop 或 route_toggle。`,
+        );
+        await commandService.openModelSwitchPanel(identity, target);
+      },
+    );
     await signalRestartReadyIfNeeded();
     await notifyRestartReadyIfNeeded(config.DATA_DIR, feishuMessenger);
     logger.info("🚀 pi-gateway 服务已启动，等待飞书消息...");

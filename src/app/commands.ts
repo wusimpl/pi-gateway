@@ -170,7 +170,7 @@ export function handleBridgeCommand(
     }
     case "model": {
       const argText = normalized.args.trim().toLowerCase();
-      if (!argText || argText === "status" || context.availableModels) {
+      if (!argText || argText === "status" || argText === "list" || context.availableModels) {
         return formatModelConfigReply(context);
       }
 
@@ -348,8 +348,10 @@ function formatModelConfigReply(context: BridgeCommandContext): string {
   }
   lines.push(
     "",
-    "设置：/model router|light|heavy <序号或provider/model>",
-    "切换主模型：/model <序号或provider/model>",
+    "打开切换卡片：/model",
+    "查看文本列表：/model list",
+    "切换主模型：/model <序号、关键词或provider/model>",
+    "设置槽位：/model router|light|heavy <序号或provider/model>",
     "按 provider 查看：/model <provider>",
     "路由：/route on 或 /route off",
   );

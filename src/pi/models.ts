@@ -1,4 +1,5 @@
 import type { ModelRegistry } from "@mariozechner/pi-coding-agent";
+import type { ModelPreference } from "../types.js";
 import { getModelRegistry } from "./runtime.js";
 
 type RuntimeModel = Awaited<ReturnType<ModelRegistry["getAvailable"]>>[number];
@@ -99,26 +100,69 @@ export async function findAvailableModel(
   }
 
   const parsed = parseModelReference(rawRef);
-  if (!parsed) {
+  if (parsed) {
+    const exact = models.find(
+      (model) => model.provider === parsed.provider && model.id === parsed.id,
+    );
+    if (exact) {
+      return exact;
+    }
+
+    const providerLower = parsed.provider.toLowerCase();
+    const idLower = parsed.id.toLowerCase();
+    const caseInsensitiveMatches = models.filter(
+      (model) =>
+        model.provider.toLowerCase() === providerLower && model.id.toLowerCase() === idLower,
+    );
+    if (caseInsensitiveMatches.length === 1) {
+      return caseInsensitiveMatches[0];
+    }
+  }
+
+  // 支持按模型 id 精确匹配或关键词唯一子串匹配，降低手打完整 provider/id 的成本
+  const keyword = rawRef.trim().toLowerCase();
+  if (!keyword) {
     return null;
   }
 
-  const exact = models.find(
-    (model) => model.provider === parsed.provider && model.id === parsed.id,
-  );
-  if (exact) {
-    return exact;
+  const exactIdMatches = models.filter((model) => model.id.toLowerCase() === keyword);
+  if (exactIdMatches.length === 1) {
+    return exactIdMatches[0];
   }
 
-  const providerLower = parsed.provider.toLowerCase();
-  const idLower = parsed.id.toLowerCase();
-  const caseInsensitiveMatches = models.filter(
+  const fuzzyMatches = models.filter(
     (model) =>
-      model.provider.toLowerCase() === providerLower && model.id.toLowerCase() === idLower,
+      model.label.toLowerCase().includes(keyword)
+      || model.id.toLowerCase().includes(keyword)
+      || (model.name?.toLowerCase().includes(keyword) ?? false),
   );
-  return caseInsensitiveMatches.length === 1 ? caseInsensitiveMatches[0] : null;
+  return fuzzyMatches.length === 1 ? fuzzyMatches[0] : null;
 }
 
 export function formatModelLabel(provider: string, id: string): string {
   return `${provider}/${id}`;
+}
+
+/** 将最新使用的模型置顶并去重，用于卡片快捷切换按钮 */
+export function recordRecentModel(
+  recentModels: readonly ModelPreference[] | undefined,
+  model: ModelPreference,
+  maxCount: number = 6,
+): ModelPreference[] {
+  const normalized: ModelPreference = {
+    provider: model.provider.trim(),
+    id: model.id.trim(),
+  };
+  if (!normalized.provider || !normalized.id) {
+    return [...(recentModels ?? [])];
+  }
+
+  const next: ModelPreference[] = [normalized];
+  for (const item of recentModels ?? []) {
+    if (!item?.provider?.trim() || !item?.id?.trim()) continue;
+    if (item.provider === normalized.provider && item.id === normalized.id) continue;
+    next.push({ provider: item.provider.trim(), id: item.id.trim() });
+    if (next.length >= maxCount) break;
+  }
+  return next;
 }

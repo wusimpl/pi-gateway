@@ -74,6 +74,7 @@ export interface UserState {
   enabledTools?: string[];
   modelPreference?: ModelPreference;
   modelRouting?: ModelRoutingConfig;
+  recentModels?: ModelPreference[];
 }
 
 /** 运行时锁信息 */

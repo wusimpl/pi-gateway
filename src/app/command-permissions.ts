@@ -158,7 +158,7 @@ function isMemoryModelCommand(args: string): boolean {
 function isModelWriteCommand(args: string): boolean {
   const trimmed = args.trim();
   const normalized = trimmed.toLowerCase();
-  if (!trimmed || normalized === "status") {
+  if (!trimmed || normalized === "status" || normalized === "list") {
     return false;
   }
 

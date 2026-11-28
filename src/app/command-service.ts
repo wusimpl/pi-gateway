@@ -13,7 +13,11 @@ import type { GroupUnmatchedMessageStore } from "../storage/group-unmatched-mess
 import type { MemorySettingsStore } from "../storage/memory-settings.js";
 import type { P2PSettingsStore, PersistedP2PRoutingConfig } from "../storage/p2p-settings.js";
 import type { UserStateStore } from "../storage/users.js";
-import type { UserIdentity, UserState } from "../types.js";
+import type {
+  FeishuModelSwitchCardAction,
+  FeishuModelSwitchCardCallbackResponse,
+} from "../feishu/model-switch-card.js";
+import type { ModelRouteSlot, UserIdentity, UserState } from "../types.js";
 import type { BridgeCommand } from "./commands.js";
 import { canRunBridgeCommand, type GroupOwnerResolver } from "./command-permissions.js";
 import { logger } from "./logger.js";
@@ -54,6 +58,14 @@ export interface CommandService {
     command: BridgeCommand,
     conversationTarget?: ConversationTarget,
   ): Promise<void>;
+  openModelSwitchPanel(
+    identity: UserIdentity,
+    conversationTarget?: ConversationTarget,
+    activeSlot?: ModelRouteSlot,
+  ): Promise<void>;
+  handleModelSwitchCardAction(
+    action: FeishuModelSwitchCardAction,
+  ): Promise<FeishuModelSwitchCardCallbackResponse>;
 }
 
 interface CommandServiceDeps {
@@ -108,6 +120,11 @@ interface CommandServiceDeps {
     currentModel?: { provider: string; id: string };
   }) => Promise<MemoryModelSelectionResult>;
   selectCommandOption?: CommandOptionSelector;
+  sendInteractiveCard?: (
+    identity: UserIdentity,
+    conversationTarget: ConversationTarget | undefined,
+    content: Record<string, unknown>,
+  ) => Promise<string | null>;
   runtimeConfig?: Pick<
     RuntimeConfigStore,
     | "getAudioTranscribeProvider"
@@ -434,6 +451,18 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     sendCommandReply,
   });
 
+  function createAdminResolver(): AdminResolver {
+    return {
+      isAdmin: async (openId: string) => {
+        if (!deps.adminSettingsStore) return false;
+        const ids = await deps.adminSettingsStore.readAdminOpenIds();
+        return ids.includes(openId);
+      },
+    };
+  }
+
+  const adminResolver = createAdminResolver();
+
   const modelHandlers = createModelCommandHandlers({
     getActiveSession,
     readTargetState,
@@ -445,6 +474,14 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     memorySettingsStore: deps.memorySettingsStore,
     selectMemoryModel: deps.selectMemoryModel,
     selectCommandOption: deps.selectCommandOption ? selectCommandOption : undefined,
+    sendInteractiveCard: deps.sendInteractiveCard,
+    canWriteModel: (identity, target) => canRunBridgeCommand(
+      identity,
+      { name: "model", args: "heavy 1" },
+      target,
+      deps.groupOwnerResolver,
+      adminResolver,
+    ),
     sendTextReply,
     sendCommandReply,
   });
@@ -490,18 +527,6 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     sendTextReply,
     sendCommandReply,
   });
-
-  function createAdminResolver(): AdminResolver {
-    return {
-      isAdmin: async (openId: string) => {
-        if (!deps.adminSettingsStore) return false;
-        const ids = await deps.adminSettingsStore.readAdminOpenIds();
-        return ids.includes(openId);
-      },
-    };
-  }
-
-  const adminResolver = createAdminResolver();
 
   const handleAdminCommand = createAdminCommandHandler({
     readAdminOpenIds: async () => deps.adminSettingsStore?.readAdminOpenIds() ?? [],
@@ -588,5 +613,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     handleBridgeCommand: handleBridgeCommandFlow,
     handleUnsupportedSlashCommand: commandListHandlers.handleUnsupportedSlashCommand,
     handleUnauthorizedBridgeCommand: commandListHandlers.handleUnauthorizedBridgeCommand,
+    openModelSwitchPanel: modelHandlers.openModelSwitchPanel,
+    handleModelSwitchCardAction: modelHandlers.handleModelSwitchCardAction,
   };
 }
