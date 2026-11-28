@@ -46,6 +46,8 @@ const PROMPT_IDLE_TIMEOUT_MS = 5 * 60 * 1000;
 /** Pi prompt 绝对超时兜底：即使持续有进度，也不能无限运行（2 小时） */
 const PROMPT_ABSOLUTE_TIMEOUT_MS = 2 * 60 * 60 * 1000;
 const STREAMING_UPDATE_INTERVAL_MS = 300;
+const TOOL_ELAPSED_UPDATE_INTERVAL_MS = 5_000;
+const SLOW_TOOL_THRESHOLD_MS = 15_000;
 const DEFAULT_VISIBLE_TOOL_CALLS = 5;
 const TOOL_SUMMARY_MAX_CHARS = 80;
 const TOOL_PROGRESS_SUMMARY_FIELDS = [
@@ -154,6 +156,12 @@ interface ToolCallBuildState {
   toolName?: string;
 }
 
+interface AutoRetryState {
+  attempt: number;
+  maxAttempts: number;
+  reason?: string;
+}
+
 export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
   return {
     async promptSession(
@@ -181,6 +189,8 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       let flushedBody = "";
       let flushedTools = "";
       let pendingTimer: NodeJS.Timeout | null = null;
+      let toolElapsedTimer: NodeJS.Timeout | null = null;
+      let autoRetryState: AutoRetryState | undefined;
       let pendingReplySeparator = "";
       let separateNextAssistantText = false;
       let flushChain: Promise<void> = Promise.resolve();
@@ -210,7 +220,15 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       const toolCallBuildMap = new Map<number, ToolCallBuildState>();
 
       function formatDisplayBody(text: string = fullText): string {
-        return prependMessageHeader(stripLeadingBlankLines(text), displayHeaderText);
+        const body = prependMessageHeader(stripLeadingBlankLines(text), displayHeaderText);
+        const retryStatus = formatAutoRetryStatus(autoRetryState);
+        return [body, retryStatus].filter(Boolean).join("\n\n");
+      }
+
+      function clearAutoRetryState(): boolean {
+        if (!autoRetryState) return false;
+        autoRetryState = undefined;
+        return true;
       }
 
       function getPromptDiagnostics() {
@@ -309,7 +327,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
         const toolsSnapshot = showToolCallsInReply
           ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
           : "";
-        if (!streamingAllowed || streamingBroken || !hasVisibleStreamingContent(formatDisplayBody(), toolsSnapshot, preludeText)) {
+        if (!streamingAllowed || streamingBroken) {
           return;
         }
         if (force) {
@@ -322,6 +340,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             pendingTimer = null;
           }
           flushChain = flushChain.then(() => flushStreamingState(bodySnapshot, forcedToolsSnapshot));
+          return;
+        }
+        if (!streamingMessage && !hasVisibleStreamingContent(formatDisplayBody(), toolsSnapshot, preludeText)) {
           return;
         }
         if (pendingTimer) return;
@@ -360,6 +381,34 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             sourceMessageId,
             error: String(err),
           });
+        }
+      }
+
+      function syncToolElapsedTimer(): void {
+        const hasRunningTool = Array.from(toolCallMap.values()).some((toolCall) => toolCall.status === "running");
+        if (!streamingAllowed || !showToolCallsInReply || !hasRunningTool) {
+          if (toolElapsedTimer) {
+            clearInterval(toolElapsedTimer);
+            toolElapsedTimer = null;
+          }
+          return;
+        }
+        if (toolElapsedTimer) return;
+        toolElapsedTimer = setInterval(() => {
+          const runningTools = Array.from(toolCallMap.values())
+            .filter((toolCall) => toolCall.status === "running");
+          if (runningTools.length === 0) {
+            syncToolElapsedTimer();
+            return;
+          }
+          if (runningTools.some((toolCall) =>
+            toolCall.startedAt !== undefined && Date.now() - toolCall.startedAt >= SLOW_TOOL_THRESHOLD_MS
+          )) {
+            queueStreamingFlush();
+          }
+        }, TOOL_ELAPSED_UPDATE_INTERVAL_MS);
+        if (typeof toolElapsedTimer.unref === "function") {
+          toolElapsedTimer.unref();
         }
       }
 
@@ -499,6 +548,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
           case "message_update":
             markPromptActivity();
             if (event.assistantMessageEvent.type === "text_delta") {
+              clearAutoRetryState();
               textDeltaCount += 1;
               textDeltaChars += event.assistantMessageEvent.delta.length;
               if (pendingReplySeparator) {
@@ -625,10 +675,19 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             break;
           case "agent_end":
             markPromptActivity();
+            if (clearAutoRetryState()) {
+              queueStreamingFlush(true);
+            }
             logger.info("Pi agent_end", getPromptDiagnostics());
             break;
           case "auto_retry_start":
             markPromptActivity();
+            autoRetryState = {
+              attempt: event.attempt,
+              maxAttempts: event.maxAttempts,
+              reason: summarizeAutoRetryReason(event.errorMessage),
+            };
+            queueStreamingFlush(true);
             logger.info("Pi prompt 自动重试开始", {
               openId,
               sourceMessageId,
@@ -639,6 +698,8 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             break;
           case "auto_retry_end":
             markPromptActivity();
+            clearAutoRetryState();
+            queueStreamingFlush(true);
             if (event.success) {
               lastError = undefined;
               logger.info("Pi prompt 自动重试成功", {
@@ -658,6 +719,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             break;
           case "tool_execution_start":
             markPromptActivity();
+            const retryCleared = clearAutoRetryState();
             toolExecutionStartCount += 1;
             logger.info("Pi tool_execution_start", {
               ...getPromptDiagnostics(),
@@ -679,10 +741,14 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
                 toolCallId: event.toolCallId,
                 toolName: event.toolName,
                 status: "running",
+                startedAt: Date.now(),
                 verb: bashDisplay?.verb,
                 argsSummary: summarizeToolArgs(event.args),
                 object: bashDisplay?.object ?? toolActivityObject(event.toolName, event.args, session.sessionManager.getCwd()),
               });
+              syncToolElapsedTimer();
+              queueStreamingFlush(true);
+            } else if (retryCleared) {
               queueStreamingFlush(true);
             }
             break;
@@ -725,6 +791,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
                 toolCall.resultSummary = event.isError
                   ? toolActivityError(event.result) ?? summarizeToolProgress(event.result)
                   : undefined;
+                syncToolElapsedTimer();
                 queueStreamingFlush(true);
               }
             }
@@ -771,6 +838,11 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
         clearAbsoluteTimer();
         rejectWatchdog = null;
         unsubscribe();
+        const retryCleared = clearAutoRetryState();
+        if (toolElapsedTimer) {
+          clearInterval(toolElapsedTimer);
+          toolElapsedTimer = null;
+        }
         for (const toolCall of toolCallMap.values()) {
           if (toolCall.status === "running") toolCall.status = "interrupted";
         }
@@ -781,13 +853,13 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
         if (
           streamingAllowed &&
           !streamingBroken &&
-          hasVisibleStreamingContent(
+          (retryCleared || streamingMessage || hasVisibleStreamingContent(
             formatDisplayBody(),
             showToolCallsInReply
               ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
               : "",
             preludeText,
-          )
+          ))
         ) {
           flushChain = flushChain.then(() => flushStreamingState());
         }
@@ -1169,6 +1241,18 @@ function formatPromptErrorForUser(error: string): string {
   }
 
   return error;
+}
+
+function summarizeAutoRetryReason(error: string): string | undefined {
+  const reason = formatPromptErrorForUser(error).replace(/\s+/g, " ").trim();
+  if (!reason) return undefined;
+  return reason.length > 100 ? `${reason.slice(0, 99)}…` : reason;
+}
+
+function formatAutoRetryStatus(state: AutoRetryState | undefined): string {
+  if (!state) return "";
+  const progress = `⏳ 正在重试（第 ${state.attempt}/${state.maxAttempts} 次）…`;
+  return state.reason ? `${progress}\n\n原因：${state.reason}` : progress;
 }
 
 function summarizeToolCallFromAssistantUpdate(

@@ -7,6 +7,7 @@ export interface ToolCallState {
   toolCallId: string;
   toolName: string;
   status: "running" | "done" | "error" | "interrupted";
+  startedAt?: number;
   /** 工具自身能确定动作语义时使用（目前仅 bash）。 */
   verb?: string;
   argsSummary?: string;
@@ -356,11 +357,22 @@ export function formatToolCallsSection(
     const isFile = ["read", "write", "edit", "ls", "feishu_file_send", "feishu_image_send"].includes(call.toolName);
     const summary = object ? (isFile ? compactActivityPath(object, limit) : compact(object, limit)) : "";
     const detail = summary ? ` ${plainText(summary)}` : "";
-    lines.push(`${marker} ${label}${detail}`);
+    const elapsed = call.status === "running" && call.startedAt !== undefined
+      ? formatRunningElapsed(Date.now() - call.startedAt)
+      : "";
+    lines.push(`${marker} ${label}${detail}${elapsed}`);
     if (call.status === "error" && call.resultSummary) {
       const summary = toolActivityErrorReason(call.resultSummary, call.toolName);
       if (summary) lines.push(`  ↳ ${plainText(compact(summary, 240))}`);
     }
   }
   return `---\n\n**工具调用**\n\n${lines.join("\n")}`;
+}
+
+function formatRunningElapsed(elapsedMs: number): string {
+  if (elapsedMs < 15_000) return "";
+  const seconds = Math.floor(elapsedMs / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const remainder = seconds % 60;
+  return `（已运行 ${minutes ? `${minutes}m ${remainder}s` : `${seconds}s`}）`;
 }
