@@ -91,16 +91,31 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
         await handleToolsCommand(identity, { name: "tools", args: "reset" }, conversationTarget);
         return;
       }
-      const selectableTools = allToolNames.filter((name) => (
-        actionSelection.selected === "off" || canEnableToolName(name, identity, conversationTarget)
-      ));
+      const activeToolSet = new Set(currentActiveTools);
+      const selectableTools = allToolNames.filter((name) => {
+        if (actionSelection.selected === "on") {
+          return !activeToolSet.has(name) && canEnableToolName(name, identity, conversationTarget);
+        }
+        if (actionSelection.selected === "off") {
+          return activeToolSet.has(name);
+        }
+        return canEnableToolName(name, identity, conversationTarget);
+      });
+      if (selectableTools.length === 0) {
+        await deps.sendTextReply(
+          identity,
+          conversationTarget,
+          formatEmptyToolSelectionReply(actionSelection.selected),
+        );
+        return;
+      }
       const toolSelection = await deps.selectCommandOption({
         identity,
         conversationTarget,
         commandName: "tools",
-        permissionArgs: `${actionSelection.selected} ${selectableTools[0] ?? "read"}`,
+        permissionArgs: `${actionSelection.selected} ${selectableTools[0]}`,
         title: `${formatToolActionLabel(actionSelection.selected)}工具`,
-        question: "可多选，选择完成后点击提交。",
+        question: formatToolSelectionQuestion(actionSelection.selected, selectableTools.length),
         placeholder: "选择工具",
         options: selectableTools.map((name) => ({ label: name, value: name })),
         multiple: true,
@@ -337,6 +352,18 @@ function formatToolActionLabel(action: string): string {
   if (action === "on") return "启用";
   if (action === "off") return "禁用";
   return "指定";
+}
+
+function formatEmptyToolSelectionReply(action: string): string {
+  if (action === "on") return "当前没有可启用的已禁用工具。";
+  if (action === "off") return "当前没有已启用的工具可禁用。";
+  return "当前没有可选择的工具。";
+}
+
+function formatToolSelectionQuestion(action: string, count: number): string {
+  if (action === "on") return `当前有 ${count} 个已禁用工具可启用，可多选后点击提交。`;
+  if (action === "off") return `当前有 ${count} 个已启用工具可禁用，可多选后点击提交。`;
+  return "可多选，选择完成后点击提交。";
 }
 
 function appendHostMachineToolRestriction(
