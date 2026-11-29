@@ -36,13 +36,14 @@ import {
 import { parseFeishuBotMenuEvent, resolveFeishuBotMenuAction } from "./feishu/bot-menu.js";
 import { createFeishuMemoryModelSelector } from "./feishu/model-selector.js";
 import { createFeishuCommandSelector } from "./feishu/command-selector.js";
-import { createP2PConversationTarget } from "./conversation.js";
+import { createP2PConversationTarget, getConversationTargetKey } from "./conversation.js";
 import { isSuperAdminOpenId } from "./app/access-control.js";
 import { canRunBridgeCommand } from "./app/command-permissions.js";
 import { createAskUserChoiceExtension } from "./pi/extensions/ask-user-choice.js";
 import { createFeishuDocsExtension } from "./pi/extensions/feishu-docs.js";
 import { createFeishuFilesExtension } from "./pi/extensions/feishu-files.js";
 import { createFeishuMessageExtension } from "./pi/extensions/feishu-message.js";
+import { createSessionSearchExtension } from "./pi/extensions/session-search.js";
 import { createCronTaskExtension } from "./pi/extensions/cron-task.js";
 import { createSkillStatsExtension } from "./pi/extensions/skill-stats.js";
 import { createAliyunTtsExtension } from "./pi/extensions/aliyun-tts.js";
@@ -54,6 +55,7 @@ import { createMemoryChangesConfirmer } from "./feishu/memory-confirmation.js";
 import { createModelRouter } from "./pi/model-routing.js";
 import { findAvailableModel, listAvailableModels } from "./pi/models.js";
 import { createPiRuntime, type PiRuntime } from "./pi/runtime.js";
+import { createSessionSearchService } from "./pi/session-search.js";
 import { createSessionService, type SessionService } from "./pi/sessions.js";
 import { createSkillStatsStore } from "./pi/skill-stats.js";
 import { createPromptRunner } from "./pi/stream.js";
@@ -150,6 +152,7 @@ async function main() {
     runtimeState,
     messenger: feishuMessenger,
   });
+  const sessionSearchService = createSessionSearchService();
   let piRuntime: PiRuntime;
   try {
     piRuntime = createPiRuntime({
@@ -160,6 +163,15 @@ async function main() {
         createFeishuDocsExtension(feishuDocsService),
         createFeishuFilesExtension(feishuMessenger),
         createFeishuMessageExtension(feishuMessenger),
+        createSessionSearchExtension({
+          searchService: sessionSearchService,
+          resolveSessionsDir: (identity, conversationTarget) =>
+            conversationTarget && conversationTarget.kind !== "p2p"
+              ? conversationStateStore.conversationSessionsDir(
+                  getConversationTargetKey(conversationTarget, identity.openId),
+                )
+              : userStateStore.userSessionsDir(identity.openId),
+        }),
         ...(config.WEB_SEARCH_ENABLED
           ? [
               createWebSearchExtension({
