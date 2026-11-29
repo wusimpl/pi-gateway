@@ -132,7 +132,7 @@ interface SearchCandidateRow extends TurnRow {
 }
 
 const INDEX_FILE_NAME = ".search-index.sqlite";
-const SCHEMA_VERSION = "1";
+const SCHEMA_VERSION = "2";
 const DEFAULT_SEARCH_LIMIT = 6;
 const MAX_SEARCH_LIMIT = 10;
 const DEFAULT_READ_LIMIT = 10;
@@ -141,21 +141,6 @@ const MAX_READ_TURN_CHARS = 3_000;
 const MAX_READ_TOTAL_CHARS = 16_000;
 const USER_TEXT_ENTRY_TYPE = "feishu-visible-user-text";
 const TRUNCATED_CONTENT_SUFFIX = "\n（内容过长已截断）";
-
-const SENSITIVE_PATTERNS = [
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----[\s\S]*?-----END (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
-  /\b(?:api[_ -]?key|access[_ -]?token|refresh[_ -]?token|password|passwd|cookie|private[_ -]?key|client[_ -]?secret|secret)\b\s*[:=：]\s*\S+/i,
-  /(?:密码|口令|验证码|访问令牌|刷新令牌|密钥|私钥|客户端密钥|Cookie)\s*[:：=]\s*\S+/i,
-  /-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----/i,
-  /\bBearer\s+[A-Za-z0-9._~+/-]{16,}=*/i,
-  /\b(?:sk|rk|pk|sess|ghp|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{16,}\b/i,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/,
-  /\b(?!(?:ou|oc|om|ob|oi|od|op|ow)_)(?=[A-Za-z0-9_+/=-]{32,}\b)(?=[A-Za-z0-9_+/=-]*[A-Za-z])(?=[A-Za-z0-9_+/=-]*\d)[A-Za-z0-9_+/=-]+\b/,
-  /\b(?:\d[ -]?){16,19}\b/,
-  /\b\d{17}[\dXx]\b/,
-  /(?:诊断为|确诊|病历|病史|检查结果|检验结果|影像结果|处方|用药方案|治疗方案|手术记录|住院记录|出院记录|基因检测|精神病|传染病|肿瘤|癌症|艾滋|HIV|怀孕|流产|不孕|性病)\s*[:：]?\s*[^\r\n]+/i,
-];
 
 class SchemaVersionMismatchError extends Error {
   constructor() {
@@ -680,7 +665,7 @@ async function parseSessionFile(file: SessionFile): Promise<ParsedSession | null
     if (entry.type === "session_info") {
       const name = readNonEmptyString(entry.name);
       if (name) {
-        preferredTitle = redactSensitiveText(name);
+        preferredTitle = name;
       }
       continue;
     }
@@ -691,9 +676,9 @@ async function parseSessionFile(file: SessionFile): Promise<ParsedSession | null
         turns.push({
           turnIndex: turns.length,
           role: "user",
-          ...(visible.sender ? { sender: redactSensitiveText(visible.sender) } : {}),
+          ...(visible.sender ? { sender: visible.sender } : {}),
           timestamp: entryTimestamp,
-          content: redactSensitiveText(visible.text),
+          content: visible.text,
         });
       }
       continue;
@@ -710,7 +695,7 @@ async function parseSessionFile(file: SessionFile): Promise<ParsedSession | null
             turnIndex: turns.length,
             role,
             timestamp: messageTimestamp,
-            content: redactSensitiveText(content),
+            content,
           });
         }
       }
@@ -724,7 +709,7 @@ async function parseSessionFile(file: SessionFile): Promise<ParsedSession | null
           turnIndex: turns.length,
           role: "compaction",
           timestamp: entryTimestamp,
-          content: redactSensitiveText(summary),
+          content: summary,
         });
       }
     }
@@ -801,15 +786,6 @@ function readNonEmptyString(value: unknown): string | undefined {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function redactSensitiveText(text: string): string {
-  let redacted = text;
-  for (const pattern of SENSITIVE_PATTERNS) {
-    const flags = pattern.flags.includes("g") ? pattern.flags : `${pattern.flags}g`;
-    redacted = redacted.replace(new RegExp(pattern.source, flags), "[已脱敏]");
-  }
-  return redacted;
 }
 
 function readCount(database: DatabaseSync, sql: string): number {
