@@ -17,6 +17,10 @@ import type {
   FeishuModelSwitchCardAction,
   FeishuModelSwitchCardCallbackResponse,
 } from "../feishu/model-switch-card.js";
+import type {
+  FeishuSessionSwitchCardAction,
+  FeishuSessionSwitchCardCallbackResponse,
+} from "../feishu/session-switch-card.js";
 import type { ModelRouteSlot, UserIdentity, UserState } from "../types.js";
 import type { BridgeCommand } from "./commands.js";
 import { canRunBridgeCommand, type GroupOwnerResolver } from "./command-permissions.js";
@@ -66,6 +70,13 @@ export interface CommandService {
   handleModelSwitchCardAction(
     action: FeishuModelSwitchCardAction,
   ): Promise<FeishuModelSwitchCardCallbackResponse>;
+  openSessionSwitchPanel(
+    identity: UserIdentity,
+    conversationTarget?: ConversationTarget,
+  ): Promise<void>;
+  handleSessionSwitchCardAction(
+    action: FeishuSessionSwitchCardAction,
+  ): Promise<FeishuSessionSwitchCardCallbackResponse>;
 }
 
 interface CommandServiceDeps {
@@ -154,7 +165,6 @@ interface CommandServiceDeps {
 }
 
 export function createCommandService(deps: CommandServiceDeps): CommandService {
-  const SESSION_PAGE_SIZE = 20;
   const SKILL_STATS_PAGE_SIZE = 10;
   const STOP_WAIT_TIMEOUT_MS = 30 * 1000;
 
@@ -430,27 +440,6 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     sendCommandReply,
   });
 
-  const sessionHandlers = createSessionCommandHandlers({
-    getActiveSession,
-    readTargetState,
-    writeTargetState,
-    ensureTargetState,
-    sessionPageSize: SESSION_PAGE_SIZE,
-    skillStatsPageSize: SKILL_STATS_PAGE_SIZE,
-    getStreamingEnabled: () => deps.runtimeConfig?.getStreamingEnabled() ?? false,
-    createSession,
-    listTargetSessions,
-    resumeTargetSession,
-    getWorkspaceDir,
-    isConversationLocked,
-    memoryService: deps.memoryService,
-    memorySettingsStore: deps.memorySettingsStore,
-    confirmMemoryChanges: deps.confirmMemoryChanges,
-    skillStatsStore: deps.skillStatsStore,
-    sendTextReply,
-    sendCommandReply,
-  });
-
   function createAdminResolver(): AdminResolver {
     return {
       isAdmin: async (openId: string) => {
@@ -462,6 +451,34 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
   }
 
   const adminResolver = createAdminResolver();
+
+  const sessionHandlers = createSessionCommandHandlers({
+    getActiveSession,
+    readTargetState,
+    writeTargetState,
+    ensureTargetState,
+    skillStatsPageSize: SKILL_STATS_PAGE_SIZE,
+    getStreamingEnabled: () => deps.runtimeConfig?.getStreamingEnabled() ?? false,
+    createSession,
+    listTargetSessions,
+    resumeTargetSession,
+    getWorkspaceDir,
+    isConversationLocked,
+    sendInteractiveCard: deps.sendInteractiveCard,
+    canSwitchSession: (identity, target) => canRunBridgeCommand(
+      identity,
+      { name: "resume", args: "" },
+      target,
+      deps.groupOwnerResolver,
+      adminResolver,
+    ),
+    memoryService: deps.memoryService,
+    memorySettingsStore: deps.memorySettingsStore,
+    confirmMemoryChanges: deps.confirmMemoryChanges,
+    skillStatsStore: deps.skillStatsStore,
+    sendTextReply,
+    sendCommandReply,
+  });
 
   const modelHandlers = createModelCommandHandlers({
     getActiveSession,
@@ -615,5 +632,7 @@ export function createCommandService(deps: CommandServiceDeps): CommandService {
     handleUnauthorizedBridgeCommand: commandListHandlers.handleUnauthorizedBridgeCommand,
     openModelSwitchPanel: modelHandlers.openModelSwitchPanel,
     handleModelSwitchCardAction: modelHandlers.handleModelSwitchCardAction,
+    openSessionSwitchPanel: sessionHandlers.openSessionSwitchPanel,
+    handleSessionSwitchCardAction: sessionHandlers.handleSessionSwitchCardAction,
   };
 }

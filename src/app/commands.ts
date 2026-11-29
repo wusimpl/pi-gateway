@@ -44,16 +44,6 @@ interface BridgeSkillInfo {
   scope?: string;
 }
 
-interface BridgeListedSession {
-  order: number;
-  sessionId: string;
-  isActive: boolean;
-  name?: string;
-  firstMessage?: string;
-  messageCount: number;
-  updatedAt?: string;
-}
-
 interface BridgeToolStatus {
   name: string;
   enabled: boolean;
@@ -95,10 +85,6 @@ interface BridgeCommandContext {
   toolCallsDisplayMode?: ToolCallsDisplayMode;
   toolCallsVisibleCount?: number;
   globalAgentsSkillsEnabled?: boolean;
-  sessions?: BridgeListedSession[];
-  sessionsPage?: number;
-  sessionsTotalPages?: number;
-  sessionsTotalCount?: number;
   skillUsage?: BridgeSkillUsageRecord[];
   skillUsagePage?: number;
   skillUsageTotalPages?: number;
@@ -203,12 +189,6 @@ export function handleBridgeCommand(
       return formatContextReply(context.contextFiles ?? []);
     case "skills":
       return formatSkillsReply(context.skills ?? []);
-    case "sessions":
-      return formatSessionsReply(context.sessions ?? [], {
-        page: context.sessionsPage ?? 1,
-        totalPages: context.sessionsTotalPages ?? 1,
-        totalCount: context.sessionsTotalCount ?? (context.sessions?.length ?? 0),
-      });
     case "skillstat":
       return formatSkillStatsReply(context.skillUsage ?? [], {
         page: context.skillUsagePage ?? 1,
@@ -444,37 +424,6 @@ function formatToolsReply(tools: BridgeToolStatus[]): string {
   ].join("\n");
 }
 
-function formatSessionsReply(
-  sessions: BridgeListedSession[],
-  meta: {
-    page: number;
-    totalPages: number;
-    totalCount: number;
-  },
-): string {
-  if (meta.totalCount === 0) {
-    return "当前还没有可恢复的历史会话。";
-  }
-
-  return [
-    `📚 最近会话（第 ${meta.page}/${meta.totalPages} 页，共 ${meta.totalCount} 个）`,
-    "用 /resume <序号> 切换。翻页：/sessions -n <页码>。",
-    "",
-    "| 序号 | 会话 | 消息 | 时间 |",
-    "| --- | --- | --- | --- |",
-    ...formatSessionRows(sessions),
-  ].join("\n");
-}
-
-function formatSessionRows(sessions: BridgeListedSession[]): string[] {
-  return sessions.map((session) => {
-    const title = escapeMarkdownTableCell(getSessionDisplayTitle(session));
-    const messageCount = Math.max(0, session.messageCount);
-    const ageLabel = formatSessionAge(session.updatedAt);
-    return `| ${session.order} | ${title} | ${messageCount} | ${ageLabel} |`;
-  });
-}
-
 function formatSkillStatsReply(
   records: BridgeSkillUsageRecord[],
   meta: {
@@ -507,12 +456,6 @@ function formatSkillUsageRows(records: BridgeSkillUsageRecord[], page: number): 
     const ageLabel = formatSessionAge(record.lastUsedAt);
     return `| ${startOrder + index + 1} | ${name} | ${count} | ${ageLabel} |`;
   });
-}
-
-function getSessionDisplayTitle(session: BridgeListedSession): string {
-  const source = session.name?.trim() || session.firstMessage?.trim() || session.sessionId;
-  const normalized = source.replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
-  return normalized || session.sessionId;
 }
 
 function formatSessionAge(updatedAt?: string): string {

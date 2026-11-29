@@ -1,5 +1,11 @@
-import type { ConversationTarget } from "../../conversation.js";
+import { createP2PConversationTarget, type ConversationTarget } from "../../conversation.js";
 import type { MemoryChangesConfirmer } from "../../feishu/memory-confirmation.js";
+import {
+  buildFeishuSessionSwitchCardContent,
+  buildFeishuSessionSwitchCardResponse,
+  type FeishuSessionSwitchCardAction,
+  type FeishuSessionSwitchCardCallbackResponse,
+} from "../../feishu/session-switch-card.js";
 import {
   MEMORY_MIN_USER_TEXT_CHARS,
   MemoryModelUnavailableError,
@@ -8,9 +14,10 @@ import {
   type MemoryPersistenceResult,
   type MemoryService,
 } from "../../pi/memory.js";
+import type { ListedSession } from "../../pi/sessions.js";
 import type { SkillStatsStore } from "../../pi/skill-stats.js";
 import type { MemorySettingsStore } from "../../storage/memory-settings.js";
-import type { ModelPreference, UserIdentity } from "../../types.js";
+import type { UserIdentity } from "../../types.js";
 import { handleBridgeCommand, type BridgeCommand } from "../commands.js";
 import { logger } from "../logger.js";
 import {
@@ -25,22 +32,10 @@ import { appendRecentHistory } from "./replies.js";
 import type { CommandReplySender, CommandSessionState, TargetStateAccess } from "./types.js";
 
 interface SessionCommandHandlersDeps extends TargetStateAccess {
-  sessionPageSize: number;
   skillStatsPageSize: number;
   getStreamingEnabled(): boolean;
   createSession(identity: UserIdentity, conversationTarget?: ConversationTarget): Promise<CommandSessionState>;
-  listTargetSessions(identity: UserIdentity, conversationTarget?: ConversationTarget): Promise<Array<{
-    order: number;
-    sessionId: string;
-    sessionFile: string;
-    isActive: boolean;
-    cwd?: string;
-    name?: string;
-    firstMessage?: string;
-    messageCount: number;
-    createdAt?: string;
-    updatedAt?: string;
-  }>>;
+  listTargetSessions(identity: UserIdentity, conversationTarget?: ConversationTarget): Promise<ListedSession[]>;
   resumeTargetSession(
     identity: UserIdentity,
     conversationTarget: ConversationTarget | undefined,
@@ -48,6 +43,15 @@ interface SessionCommandHandlersDeps extends TargetStateAccess {
   ): Promise<CommandSessionState>;
   getWorkspaceDir(identity: UserIdentity, conversationTarget?: ConversationTarget): string;
   isConversationLocked(identity: UserIdentity, conversationTarget?: ConversationTarget): boolean;
+  sendInteractiveCard?: (
+    identity: UserIdentity,
+    conversationTarget: ConversationTarget | undefined,
+    content: Record<string, unknown>,
+  ) => Promise<string | null>;
+  canSwitchSession?: (
+    identity: UserIdentity,
+    conversationTarget: ConversationTarget,
+  ) => Promise<boolean>;
   memoryService?: Pick<MemoryService, "countVisibleUserTextChars" | "isRetryableError" | "extractAndPersist">;
   memorySettingsStore?: Pick<MemorySettingsStore, "readMemorySettings">;
   confirmMemoryChanges?: MemoryChangesConfirmer;
@@ -183,90 +187,108 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
     await deps.sendCommandReply(identity, conversationTarget, reply);
   }
 
-  async function handleSessionsCommand(
+  async function openSessionSwitchPanel(
     identity: UserIdentity,
-    command: BridgeCommand,
     conversationTarget?: ConversationTarget,
   ): Promise<void> {
-    const pageResult = parsePageArg(command.args, {
-      commandName: "sessions",
-      extraUsage: "",
-    });
-    if (pageResult.error) {
-      await deps.sendTextReply(identity, conversationTarget, pageResult.error);
-      return;
-    }
-    const page = pageResult.page;
-    if (page === undefined) {
-      await deps.sendTextReply(identity, conversationTarget, "页码解析失败。");
-      return;
-    }
-
+    const resolvedTarget = conversationTarget ?? createP2PConversationTarget(identity.openId)!;
     const sessions = await deps.listTargetSessions(identity, conversationTarget);
-    const totalCount = sessions.length;
-    const totalPages = Math.max(1, Math.ceil(totalCount / deps.sessionPageSize));
-    if (totalCount > 0 && page > totalPages) {
-      await deps.sendTextReply(
-        identity,
-        conversationTarget,
-        `页码超出范围，目前只有 ${totalPages} 页。\n\n用 /sessions 看第一页，或用 /sessions -n <页码> 翻页。`,
-      );
+    if (sessions.length === 0) {
+      await deps.sendTextReply(identity, conversationTarget, "当前还没有可恢复的历史会话。");
       return;
     }
 
-    const startIndex = (page - 1) * deps.sessionPageSize;
-    const reply = handleBridgeCommand(command, {
-      openId: identity.openId,
-      sessions: sessions.slice(startIndex, startIndex + deps.sessionPageSize),
-      sessionsPage: page,
-      sessionsTotalPages: totalPages,
-      sessionsTotalCount: totalCount,
+    if (!deps.sendInteractiveCard) {
+      await deps.sendTextReply(identity, conversationTarget, "当前环境不支持会话切换卡片。");
+      return;
+    }
+
+    const card = buildFeishuSessionSwitchCardContent({
+      conversationTarget: resolvedTarget,
+      sessions,
     });
-    await deps.sendCommandReply(identity, conversationTarget, reply);
+    const messageId = await deps.sendInteractiveCard(identity, conversationTarget, card);
+    if (!messageId) {
+      await deps.sendTextReply(identity, conversationTarget, "会话切换卡片发送失败，请稍后重试。");
+    }
+  }
+
+  async function handleSessionsCommand(
+    identity: UserIdentity,
+    _command: BridgeCommand,
+    conversationTarget?: ConversationTarget,
+  ): Promise<void> {
+    await openSessionSwitchPanel(identity, conversationTarget);
   }
 
   async function handleResumeCommand(
     identity: UserIdentity,
-    command: BridgeCommand,
+    _command: BridgeCommand,
     conversationTarget?: ConversationTarget,
   ): Promise<void> {
-    const argText = command.args.trim();
+    await openSessionSwitchPanel(identity, conversationTarget);
+  }
 
-    if (!argText) {
-      await deps.sendTextReply(
-        identity,
-        conversationTarget,
-        "请先给出要恢复的会话。\n\n先用 /sessions 看列表，再用 /resume <序号> 或 /resume <sessionId前缀>。",
-      );
-      return;
+  async function handleSessionSwitchCardAction(
+    action: FeishuSessionSwitchCardAction,
+  ): Promise<FeishuSessionSwitchCardCallbackResponse> {
+    const identity: UserIdentity = { openId: action.openId };
+    const target = action.conversationTarget;
+
+    if (deps.canSwitchSession && !await deps.canSwitchSession(identity, target)) {
+      return buildFeishuSessionSwitchCardResponse("warning", "只有群主或管理员可以切换群聊会话。");
     }
 
-    if (deps.isConversationLocked(identity, conversationTarget)) {
-      await deps.sendTextReply(identity, conversationTarget, "当前还有任务在跑，等这条回复结束后再切会话。");
-      return;
+    if (deps.isConversationLocked(identity, target)) {
+      return buildFeishuSessionSwitchCardResponse("warning", "当前还有任务在跑，等这条回复结束后再切会话。");
     }
 
-    try {
-      const sessionState = await deps.resumeTargetSession(identity, conversationTarget, argText);
-      const baseReply = handleBridgeCommand(command, {
-        openId: identity.openId,
-        sessionId: sessionState.activeSessionId,
-        currentModel: getCurrentModelLabel(sessionState.piSession),
+    const currentSessions = await deps.listTargetSessions(identity, target);
+    const matchedSession = currentSessions.find((session) => session.sessionId === action.sessionId);
+    if (!matchedSession) {
+      return buildFeishuSessionSwitchCardResponse("warning", "这个会话不存在或已被移除，请重新打开列表。");
+    }
+
+    if (matchedSession.isActive) {
+      const updatedCard = buildFeishuSessionSwitchCardContent({
+        conversationTarget: target,
+        sessions: currentSessions,
       });
-      const reply = appendRecentHistory(baseReply, sessionState.piSession);
-      await deps.sendCommandReply(identity, conversationTarget, reply);
+      return buildFeishuSessionSwitchCardResponse("info", "当前已经在这个会话中。", updatedCard);
+    }
+
+    let sessionState: CommandSessionState;
+    try {
+      sessionState = await deps.resumeTargetSession(identity, target, action.sessionId);
     } catch (error) {
       const code = error instanceof Error ? error.message : String(error);
       if (code === "RESUME_SESSION_NOT_FOUND") {
-        await deps.sendTextReply(
-          identity,
-          conversationTarget,
-          "没找到这个会话。\n\n先用 /sessions 看列表，再用 /resume <序号> 或 /resume <sessionId前缀>。",
-        );
-        return;
+        return buildFeishuSessionSwitchCardResponse("warning", "这个会话不存在或已被移除，请重新打开列表。");
       }
       throw error;
     }
+
+    const updatedSessions = await deps.listTargetSessions(identity, target);
+    const updatedCard = buildFeishuSessionSwitchCardContent({
+      conversationTarget: target,
+      sessions: updatedSessions,
+    });
+
+    const baseReply = handleBridgeCommand({ name: "resume", args: "" }, {
+      openId: identity.openId,
+      sessionId: sessionState.activeSessionId,
+      currentModel: getCurrentModelLabel(sessionState.piSession),
+    });
+    const reply = appendRecentHistory(baseReply, sessionState.piSession);
+    void deps.sendCommandReply(identity, target, reply).catch((err) => {
+      logger.warn("会话切换后发送历史摘要失败", {
+        openId: identity.openId,
+        sessionId: sessionState.activeSessionId,
+        error: String(err),
+      });
+    });
+
+    return buildFeishuSessionSwitchCardResponse("success", "已切换会话", updatedCard);
   }
 
   async function handleSkillStatCommand(
@@ -325,6 +347,8 @@ export function createSessionCommandHandlers(deps: SessionCommandHandlersDeps) {
   }
 
   return {
+    openSessionSwitchPanel,
+    handleSessionSwitchCardAction,
     handleNewOrResetCommand,
     handleStatusCommand,
     handleContextOrSkillsCommand,
