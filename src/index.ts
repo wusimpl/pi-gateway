@@ -33,6 +33,10 @@ import {
   buildFeishuModelSwitchCardResponse,
   parseFeishuModelSwitchCardAction,
 } from "./feishu/model-switch-card.js";
+import {
+  buildFeishuSessionSwitchCardResponse,
+  parseFeishuSessionSwitchCardAction,
+} from "./feishu/session-switch-card.js";
 import { parseFeishuBotMenuEvent, resolveFeishuBotMenuAction } from "./feishu/bot-menu.js";
 import { createFeishuMemoryModelSelector } from "./feishu/model-selector.js";
 import { createFeishuCommandSelector } from "./feishu/command-selector.js";
@@ -69,10 +73,6 @@ import { createUserStateStore } from "./storage/users.js";
 import { createWorkspaceService } from "./pi/workspace.js";
 import { createRuntimeConfigStore } from "./app/runtime-config.js";
 import { createAdminSettingsStore } from "./storage/admin-settings.js";
-import { createAdminServer, type AdminServer } from "./admin/server.js";
-import { createAdminTargetService } from "./admin/targets.js";
-import { createAdminCommandExecutor, type AdminCaptureMessenger } from "./admin/command-executor.js";
-import { createAdminPageDataService } from "./admin/page-data.js";
 
 async function main() {
   const config = loadConfig();
@@ -272,12 +272,9 @@ async function main() {
   });
   const restartService = createRestartService();
   const adminSettingsStore = createAdminSettingsStore(config.DATA_DIR);
-  const createCommandServiceWithMessenger = (
-    messenger: AdminCaptureMessenger | typeof feishuMessenger,
-    interactive = false,
-  ) => createCommandService({
+  const commandService = createCommandService({
     config,
-    messenger,
+    messenger: feishuMessenger,
     sessionService,
     userStateStore,
     workspaceService,
@@ -296,17 +293,14 @@ async function main() {
     adminSettingsStore,
     memoryService,
     memorySettingsStore,
-    confirmMemoryChanges: interactive ? confirmMemoryChanges : undefined,
-    selectMemoryModel: interactive ? (input) => memoryModelSelector.select(input) : undefined,
-    selectCommandOption: interactive ? (input) => commandSelector.select(input) : undefined,
-    sendInteractiveCard: interactive
-      ? (identity, conversationTarget, content) =>
-          conversationTarget && conversationTarget.kind !== "p2p"
-            ? feishuMessenger.sendFeishuMessageToTarget(conversationTarget, "interactive", content)
-            : feishuMessenger.sendFeishuMessage(identity.openId, "interactive", content)
-      : undefined,
+    confirmMemoryChanges,
+    selectMemoryModel: (input) => memoryModelSelector.select(input),
+    selectCommandOption: (input) => commandSelector.select(input),
+    sendInteractiveCard: (identity, conversationTarget, content) =>
+      conversationTarget && conversationTarget.kind !== "p2p"
+        ? feishuMessenger.sendFeishuMessageToTarget(conversationTarget, "interactive", content)
+        : feishuMessenger.sendFeishuMessage(identity.openId, "interactive", content),
   });
-  const commandService = createCommandServiceWithMessenger(feishuMessenger, true);
   const promptService = createPromptService({
     config,
     runtimeConfig,
@@ -346,33 +340,7 @@ async function main() {
   });
   logger.info("消息路由就绪");
 
-  let adminServer: AdminServer | null = null;
-  if (config.ADMIN_ENABLED) {
-    const adminTargets = createAdminTargetService(config);
-    const adminCommandExecutor = createAdminCommandExecutor({
-      config,
-      messenger: feishuMessenger,
-      createCommandService: (messenger) => createCommandServiceWithMessenger(messenger),
-    });
-    const adminPages = createAdminPageDataService({
-      targets: adminTargets,
-      sessionService,
-      runtimeState,
-      listAvailableModels: () => listAvailableModels(piRuntime.getModelRegistry()),
-      runtimeConfig,
-      cronService: cronService ?? undefined,
-      groupSettingsStore,
-      skillStatsStore,
-    });
-    adminServer = createAdminServer(config, {
-      targets: adminTargets,
-      commands: adminCommandExecutor,
-      pages: adminPages,
-    });
-    await adminServer.start();
-  }
-
-  registerShutdown(sessionService, runtimeState, cronService, adminServer);
+  registerShutdown(sessionService, runtimeState, cronService);
 
   const isP2PMenuAllowed = async (openId: string): Promise<boolean> => {
     if (isSuperAdminOpenId(openId)) {
@@ -404,6 +372,16 @@ async function main() {
           } catch (err) {
             logger.error("飞书模型切换卡片回调处理失败", { error: String(err) });
             return buildFeishuModelSwitchCardResponse("error", "模型切换失败，请稍后重试。");
+          }
+        }
+
+        const sessionSwitchAction = parseFeishuSessionSwitchCardAction(data);
+        if (sessionSwitchAction) {
+          try {
+            return await commandService.handleSessionSwitchCardAction(sessionSwitchAction);
+          } catch (err) {
+            logger.error("飞书会话切换卡片回调处理失败", { error: String(err) });
+            return buildFeishuSessionSwitchCardResponse("error", "会话切换失败，请稍后重试。");
           }
         }
 
@@ -514,7 +492,6 @@ function registerShutdown(
   sessionService: Pick<SessionService, "disposeAllSessions">,
   runtimeState: Pick<RuntimeStateStore, "clearAllState">,
   cronService?: Pick<CronService, "stop"> | null,
-  adminServer?: Pick<AdminServer, "stop"> | null,
 ) {
   let shuttingDown = false;
 
@@ -524,7 +501,6 @@ function registerShutdown(
     logger.info(`收到 ${signal}，开始优雅关停...`);
 
     try {
-      await adminServer?.stop?.();
       await cronService?.stop?.();
       sessionService.disposeAllSessions();
       runtimeState.clearAllState();

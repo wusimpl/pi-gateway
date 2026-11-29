@@ -100,21 +100,19 @@ Pi Gateway
    ├─ 会话状态与 workspace 管理
    ├─ Pi Code Agent runtime
    ├─ 飞书文档/文件/消息/定时任务 extension tools
-   ├─ Cron 定时任务 runner
-   └─ 本机后台管理页面
+   └─ Cron 定时任务 runner
    ↓
 Pi 模型、工具、skills、文件系统
 ```
 
 关键入口：
 
-- `src/index.ts`：服务启动入口，装配飞书连接、Pi runtime、cron、后台管理和消息路由。
+- `src/index.ts`：服务启动入口，装配飞书连接、Pi runtime、cron 和消息路由。
 - `src/app/router.ts`：飞书消息路由、命令识别、队列和运行中消息处理。
 - `src/app/prompt-service.ts`：准备 prompt、处理媒体、模型路由、调用 Pi session。
 - `src/pi/runtime.ts`：创建 Pi runtime，注册 extensions，处理 AGENTS/skills 加载策略。
 - `src/pi/stream.ts`：聚合 Pi 流式事件并发送飞书回复。
 - `src/cron/*`：定时任务解析、存储、调度和运行。
-- `src/admin/*`：本机管理后台。
 - `src/feishu/*`：飞书 API、消息发送、文档、资源下载、卡片交互。
 
 ---
@@ -324,24 +322,6 @@ DATA_DIR/cron/jobs.json
 
 启用后，`tts_synthesize` 默认会输出到当前 workspace 的 `tts/` 目录。若用户要求发回飞书，模型会继续调用 `feishu_file_send`。
 
-### 本机管理后台
-
-| 变量 | 默认值 | 说明 |
-| --- | --- | --- |
-| `ADMIN_ENABLED` | `false` | 是否启用后台 |
-| `ADMIN_HOST` | `127.0.0.1` | 后台监听地址 |
-| `ADMIN_PORT` | `8787` | 后台端口 |
-| `ADMIN_PASSWORD` | 空 | 后台登录密码；启用后台时至少 12 位 |
-| `ADMIN_SESSION_TTL_MS` | `86400000` | 后台登录态有效期 |
-
-后台默认关闭。需要使用时，先设置 `ADMIN_ENABLED=true` 和至少 12 位的 `ADMIN_PASSWORD`。启用后的默认地址是：
-
-```text
-http://127.0.0.1:8787/admin/
-```
-
-后台只建议绑定本机地址。
-
 ---
 
 ## 飞书命令
@@ -544,31 +524,6 @@ skill 使用统计通过监听模型读取 `SKILL.md` 的 `read` 工具调用实
 
 ---
 
-## 本机管理后台
-
-本机管理后台默认关闭。设置 `ADMIN_ENABLED=true` 并配置至少 12 位密码后，可通过以下地址访问：
-
-```text
-http://127.0.0.1:8787/admin/
-```
-
-后台功能：
-
-- 选择当前执行目标：历史私聊、历史群聊、群白名单、定时任务里出现过的目标
-- 查看当前会话状态、历史会话和已加载上下文
-- 查看和切换模型、配置 router/light/heavy、开关模型路由
-- 开关流式回复、语音识别方式、reaction、工具调用展示、技能目录
-- 查看、运行、暂停、恢复、停止、删除定时任务
-- 管理当前群聊策略、触发模式、关键词、未触发消息暂存
-- 查看和开关工具
-- 停止当前任务、发送 `/next`、触发 `/restart`
-- 查看 skills 和 skill 使用统计
-- 可选择是否把后台执行命令的结果同步发送到飞书
-
-后台本质上是 `/命令` 的本机 UI 快捷入口，不是公网管理系统。
-
----
-
 ## 飞书文档能力
 
 文档工具只写新版 docx，不写旧版 doc，也不直接写 wiki 节点。
@@ -672,7 +627,7 @@ npm run start
 
 ### 测试
 
-测试位于 `tests/`，覆盖配置、飞书事件、路由、命令、cron、后台、文档、文件、TTS、Grok 搜索等模块。
+测试位于 `tests/`，覆盖配置、飞书事件、路由、命令、cron、文档、文件、TTS、Grok 搜索等模块。
 
 运行：
 
@@ -684,7 +639,6 @@ npm test
 
 ```text
 src/
-  admin/       # 本机后台
   app/         # 网关应用层：路由、命令、状态、prompt service
   cron/        # 定时任务
   feishu/      # 飞书 API、消息、文档、卡片、资源
@@ -712,7 +666,6 @@ src/
 Pi Gateway 默认具备较强本地自动化能力，因此需要注意：
 
 - `.env` 不得提交。
-- 后台默认关闭；启用时密码至少 12 位，并保持绑定 `127.0.0.1`。
 - 群聊功能默认关闭，开启前确认群成员范围。
 - 文件发送工具限制在 workspace 内。
 - 删除飞书整篇文档必须有用户明确确认。
