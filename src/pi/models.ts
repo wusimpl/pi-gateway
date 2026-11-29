@@ -46,6 +46,10 @@ export function parseModelReference(rawRef: string): ParsedModelReference | null
 
 type ModelRegistryLike = Pick<ModelRegistry, "getAvailable">;
 
+const excludedProviders = new Set([
+  "google",
+]);
+
 const excludedModels = new Set([
   "deepseek/deepseek-v4-flash",
   "deepseek/deepseek-v4-pro",
@@ -57,7 +61,10 @@ export async function listAvailableModels(
   const models = await registry.getAvailable();
 
   return [...models]
-    .filter((model) => !excludedModels.has(formatModelLabel(model.provider, model.id)))
+    .filter((model) =>
+      !excludedProviders.has(model.provider.toLowerCase())
+      && !excludedModels.has(formatModelLabel(model.provider, model.id)),
+    )
     .sort((left, right) => {
       const providerCompare = left.provider.localeCompare(right.provider);
       if (providerCompare !== 0) {
