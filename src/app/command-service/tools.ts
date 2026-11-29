@@ -116,7 +116,7 @@ export function createToolsCommandHandlers(deps: ToolsCommandHandlersDeps) {
 
     if (parsed.action === "reset") {
       const unfilteredDefaultTools = dedupeToolNames(
-        getSessionDefaultToolNames(toolSession).filter((name) => allToolNameSet.has(name)),
+        getSessionDefaultToolNames(toolSession, conversationTarget).filter((name) => allToolNameSet.has(name)),
       );
       const restrictedDefaultTools = unfilteredDefaultTools.filter(
         (name) => !canEnableToolName(name, identity, conversationTarget),

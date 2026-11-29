@@ -45,7 +45,25 @@ const GATEWAY_DEFAULT_ENABLED_TOOL_NAMES = [
   "serper_search",
   "webclaw",
 ];
-const defaultToolNamesBySession = new WeakMap<object, string[]>();
+/** 仅在私聊作用域默认开启的工具；群聊/话题默认关闭但可通过 /tools 手动开启 */
+const P2P_DEFAULT_ENABLED_TOOL_NAMES = [
+  "session_search",
+  "session_read",
+];
+const P2P_DEFAULT_ENABLED_TOOL_NAME_SET = new Set(P2P_DEFAULT_ENABLED_TOOL_NAMES);
+
+type DefaultToolScopeKind = "p2p" | "group";
+
+interface CachedSessionDefaultTools {
+  /** 首次接触 session 时捕获的基础默认工具基线（未按私聊/群聊裁剪） */
+  baseTools: string[];
+  /** 最近一次为该 session 应用的作用域类型 */
+  lastScopeKind: DefaultToolScopeKind;
+  /** 按作用域隔离缓存的默认工具集合 */
+  byScope: Partial<Record<DefaultToolScopeKind, string[]>>;
+}
+
+const defaultToolNamesBySession = new WeakMap<object, CachedSessionDefaultTools>();
 const groupChatContextBySession = new WeakSet<object>();
 
 export interface ListedSession {
@@ -722,13 +740,50 @@ export function disposeAllSessions(): void {
   ensureDefaultSessionService().disposeAllSessions();
 }
 
+type ToolInspectionSession = {
+  getActiveToolNames(): string[];
+  getAllTools?(): Array<{ name: string }>;
+};
+
 export function getSessionDefaultToolNames(
-  session: Pick<AgentSession, "getActiveToolNames">,
+  session: ToolInspectionSession,
+  conversationTarget?: ConversationTarget,
 ): string[] {
   if (typeof session.getActiveToolNames !== "function") {
     return [];
   }
-  return [...(defaultToolNamesBySession.get(session as object) ?? session.getActiveToolNames())];
+
+  const cached = defaultToolNamesBySession.get(session as object);
+  if (cached) {
+    const scopeKind = conversationTarget
+      ? resolveDefaultToolScopeKind(conversationTarget)
+      : cached.lastScopeKind;
+    const cachedScopedTools = cached.byScope[scopeKind];
+    if (cachedScopedTools) {
+      return [...cachedScopedTools];
+    }
+
+    const allToolNames = typeof session.getAllTools === "function"
+      ? new Set(session.getAllTools().map((tool) => tool.name))
+      : undefined;
+    const computed = applyScopeDefaultToolPolicy(cached.baseTools, allToolNames, scopeKind);
+    cached.byScope[scopeKind] = computed;
+    return [...computed];
+  }
+
+  if (typeof session.getAllTools === "function") {
+    return getDefaultEnabledToolNames(
+      session as Required<ToolInspectionSession>,
+      conversationTarget,
+    );
+  }
+
+  const fallbackScopeKind = resolveDefaultToolScopeKind(conversationTarget);
+  return applyScopeDefaultToolPolicy(
+    dedupeToolNames(session.getActiveToolNames()),
+    undefined,
+    fallbackScopeKind,
+  );
 }
 
 function getSessionResourceOptions(
@@ -755,18 +810,16 @@ function applySavedToolSelection(
     return;
   }
 
-  if (!defaultToolNamesBySession.has(session as object)) {
-    defaultToolNamesBySession.set(session as object, getDefaultEnabledToolNames(session));
-  }
+  const scopeKind = resolveDefaultToolScopeKind(conversationTarget);
+  const allToolNames = new Set(session.getAllTools().map((tool) => tool.name));
+  const defaultTools = ensureSessionDefaultToolNames(session, allToolNames, scopeKind);
 
   if (!Array.isArray(state?.enabledTools)) {
-    const defaultTools = defaultToolNamesBySession.get(session as object) ?? [];
     const currentTools = session.getActiveToolNames();
     if (!haveSameToolNames(currentTools, defaultTools)) {
-      session.setActiveToolsByName(defaultTools);
+      session.setActiveToolsByName([...defaultTools]);
     }
   } else {
-    const allToolNames = new Set(session.getAllTools().map((tool) => tool.name));
     const savedTools = state.enabledTools.filter((tool): tool is string => typeof tool === "string");
     session.setActiveToolsByName(savedTools.filter((tool) => allToolNames.has(tool)));
   }
@@ -776,12 +829,56 @@ function applySavedToolSelection(
   }
 }
 
-function getDefaultEnabledToolNames(
-  session: Pick<AgentSession, "getActiveToolNames" | "getAllTools">,
+function resolveDefaultToolScopeKind(conversationTarget?: ConversationTarget): DefaultToolScopeKind {
+  return !conversationTarget || conversationTarget.kind === "p2p" ? "p2p" : "group";
+}
+
+function ensureSessionDefaultToolNames(
+  session: Required<ToolInspectionSession>,
+  allToolNames: ReadonlySet<string>,
+  scopeKind: DefaultToolScopeKind,
 ): string[] {
-  const defaultTools = session.getActiveToolNames();
-  const defaultToolSet = new Set(defaultTools);
+  let cached = defaultToolNamesBySession.get(session as object);
+  if (!cached) {
+    // 首次绑定时基于 session 原始激活工具捕获基线，避免后续修改污染默认配置。
+    const baseTools = getBaseDefaultToolNames(session, allToolNames);
+    const scopedTools = applyScopeDefaultToolPolicy(baseTools, allToolNames, scopeKind);
+    cached = {
+      baseTools,
+      lastScopeKind: scopeKind,
+      byScope: {
+        [scopeKind]: scopedTools,
+      },
+    };
+    defaultToolNamesBySession.set(session as object, cached);
+    return scopedTools;
+  }
+
+  cached.lastScopeKind = scopeKind;
+  let scopedTools = cached.byScope[scopeKind];
+  if (!scopedTools) {
+    scopedTools = applyScopeDefaultToolPolicy(cached.baseTools, allToolNames, scopeKind);
+    cached.byScope[scopeKind] = scopedTools;
+  }
+  return scopedTools;
+}
+
+function getDefaultEnabledToolNames(
+  session: Required<ToolInspectionSession>,
+  conversationTarget?: ConversationTarget,
+): string[] {
   const allToolNames = new Set(session.getAllTools().map((tool) => tool.name));
+  const baseTools = getBaseDefaultToolNames(session, allToolNames);
+  const scopeKind = resolveDefaultToolScopeKind(conversationTarget);
+  return applyScopeDefaultToolPolicy(baseTools, allToolNames, scopeKind);
+}
+
+function getBaseDefaultToolNames(
+  session: Required<ToolInspectionSession>,
+  allToolNames: ReadonlySet<string>,
+): string[] {
+  const defaultTools = dedupeToolNames(session.getActiveToolNames());
+  const defaultToolSet = new Set(defaultTools);
 
   for (const toolName of GATEWAY_DEFAULT_ENABLED_TOOL_NAMES) {
     if (allToolNames.has(toolName) && !defaultToolSet.has(toolName)) {
@@ -791,6 +888,39 @@ function getDefaultEnabledToolNames(
   }
 
   return defaultTools;
+}
+
+function applyScopeDefaultToolPolicy(
+  baseTools: string[],
+  allToolNames: ReadonlySet<string> | undefined,
+  scopeKind: DefaultToolScopeKind,
+): string[] {
+  if (scopeKind !== "p2p") {
+    return baseTools.filter((toolName) => !P2P_DEFAULT_ENABLED_TOOL_NAME_SET.has(toolName));
+  }
+
+  const scopedTools = [...baseTools];
+  const scopedToolSet = new Set(scopedTools);
+  for (const toolName of P2P_DEFAULT_ENABLED_TOOL_NAMES) {
+    if (allToolNames?.has(toolName) && !scopedToolSet.has(toolName)) {
+      scopedTools.push(toolName);
+      scopedToolSet.add(toolName);
+    }
+  }
+  return scopedTools;
+}
+
+function dedupeToolNames(toolNames: string[]): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const toolName of toolNames) {
+    if (seen.has(toolName)) {
+      continue;
+    }
+    seen.add(toolName);
+    result.push(toolName);
+  }
+  return result;
 }
 
 function haveSameToolNames(left: string[], right: string[]): boolean {
