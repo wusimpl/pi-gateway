@@ -547,6 +547,8 @@ export function createSessionService(deps: SessionServiceDeps): SessionService {
   };
 }
 
+type SessionThinkingLevel = Parameters<AgentSession["setThinkingLevel"]>[0];
+
 function applyUserPreferences(
   session: Pick<AgentSession, "setThinkingLevel">,
   thinkingLevel?: ThinkingLevel,
@@ -555,7 +557,8 @@ function applyUserPreferences(
     return;
   }
 
-  session.setThinkingLevel(thinkingLevel);
+  // 兼容扩展 ThinkingLevel（含 "max"）与标准 SDK 类型定义，运行时由 SDK 内部 clamp 处理
+  session.setThinkingLevel(thinkingLevel as SessionThinkingLevel);
 }
 
 function ensureGroupChatContext(

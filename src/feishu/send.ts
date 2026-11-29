@@ -3,7 +3,11 @@ import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { getLarkClient } from "./client.js";
 import { logger } from "../app/logger.js";
-import { renderAssistantMessage } from "./render.js";
+import {
+  renderAssistantMessage,
+  type FeishuToolCallsPanel,
+  type RenderAssistantMessageOptions,
+} from "./render.js";
 import { chunkText } from "./text.js";
 import { randomUUID } from "node:crypto";
 import {
@@ -144,10 +148,17 @@ export interface FeishuApiClient {
 export interface FeishuStreamingMessage {
   updateBody(text: string): Promise<void>;
   updateTools(text: string): Promise<void>;
-  finish(bodyText: string, textChunkLimit: number, toolsText?: string, preludeText?: string): Promise<void>;
+  finish(
+    bodyText: string,
+    textChunkLimit: number,
+    toolsText?: string,
+    preludeText?: string,
+    toolsPanel?: FeishuToolCallsPanel,
+  ): Promise<void>;
 }
 
 export type { FeishuDocPreviewCardInput } from "./doc-preview-card.js";
+export type { FeishuToolCallsPanel, RenderAssistantMessageOptions } from "./render.js";
 export type FeishuMessageRecipient = string | ConversationTarget;
 
 export interface FeishuMessenger {
@@ -159,8 +170,18 @@ export interface FeishuMessenger {
   ): Promise<string | null>;
   sendTextMessage(openId: string, text: string): Promise<string | null>;
   sendTextMessageToTarget(target: ConversationTarget, text: string): Promise<string | null>;
-  sendRenderedMessage(openId: string, text: string, textChunkLimit: number): Promise<void>;
-  sendRenderedMessageToTarget(target: ConversationTarget, text: string, textChunkLimit: number): Promise<void>;
+  sendRenderedMessage(
+    openId: string,
+    text: string,
+    textChunkLimit: number,
+    options?: RenderAssistantMessageOptions,
+  ): Promise<void>;
+  sendRenderedMessageToTarget(
+    target: ConversationTarget,
+    text: string,
+    textChunkLimit: number,
+    options?: RenderAssistantMessageOptions,
+  ): Promise<void>;
   sendLocalFileMessage(target: FeishuMessageRecipient, input: SendLocalFileInput): Promise<SentFeishuFile>;
   sendLocalImageMessage(target: FeishuMessageRecipient, input: SendLocalFileInput): Promise<SentFeishuImage>;
   sendDocPreviewCard(target: FeishuMessageRecipient, input: FeishuDocPreviewCardInput): Promise<string | null>;
@@ -296,14 +317,22 @@ export function createFeishuMessenger(
   async function sendRenderedMessageToTarget(
     target: ConversationTarget,
     text: string,
-    textChunkLimit: number
+    textChunkLimit: number,
+    options?: RenderAssistantMessageOptions,
   ): Promise<void> {
     const normalized = text.replace(/\r\n/g, "\n").trimEnd();
-    if (!normalized) {
+    const toolCallsPanel = options?.toolCallsPanel;
+    if (!normalized && !toolCallsPanel) {
       return;
     }
 
-    const messages = renderAssistantMessage(normalized, textChunkLimit);
+    const messages = renderAssistantMessage(normalized, textChunkLimit, options);
+    const fallbackText = [
+      normalized,
+      toolCallsPanel ? (toolCallsPanel.fallbackText ?? `${toolCallsPanel.title}\n${toolCallsPanel.content}`) : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     for (const message of messages) {
       const messageId = await sendFeishuMessageToTarget(target, message.msgType, message.content);
       if (messageId) {
@@ -318,7 +347,7 @@ export function createFeishuMessenger(
         receiveIdType: target.receiveIdType,
         receiveId: target.receiveId,
       });
-      for (const chunk of chunkText(normalized, textChunkLimit)) {
+      for (const chunk of chunkText(fallbackText, textChunkLimit)) {
         await sendFeishuMessageToTarget(target, "text", { text: chunk });
       }
       return;
@@ -328,9 +357,10 @@ export function createFeishuMessenger(
   async function sendRenderedMessage(
     openId: string,
     text: string,
-    textChunkLimit: number
+    textChunkLimit: number,
+    options?: RenderAssistantMessageOptions,
   ): Promise<void> {
-    return sendRenderedMessageToTarget(createP2PTarget(openId), text, textChunkLimit);
+    return sendRenderedMessageToTarget(createP2PTarget(openId), text, textChunkLimit, options);
   }
 
   async function sendLocalFileMessage(
@@ -602,7 +632,9 @@ export function createFeishuMessenger(
           textChunkLimit: number,
           toolsText: string = "",
           finalPreludeText: string = preludeText,
+          toolsPanel?: FeishuToolCallsPanel,
         ): Promise<void> {
+          const bodyWithPrelude = appendDisplayedSections(finalBodyText, finalPreludeText, "");
           const finalText = appendDisplayedSections(finalBodyText, finalPreludeText, toolsText);
           await cacheQuotedMessage(
             quotedMessageStore,
@@ -612,7 +644,9 @@ export function createFeishuMessenger(
           );
 
           const summaryText = buildStreamingSummary(finalBodyText || finalPreludeText || toolsText);
-          const renderedMessages = renderAssistantMessage(finalText, textChunkLimit);
+          const renderedMessages = toolsPanel
+            ? renderAssistantMessage(bodyWithPrelude, textChunkLimit, { toolCallsPanel: toolsPanel })
+            : renderAssistantMessage(finalText, textChunkLimit);
           if (renderedMessages.length === 1 && renderedMessages[0].msgType === "interactive") {
             await updateCard(buildFinalStreamingCardData({
               finalMessage: renderedMessages[0],
@@ -758,17 +792,19 @@ export async function sendTextMessageToTarget(
 export async function sendRenderedMessage(
   openId: string,
   text: string,
-  textChunkLimit: number
+  textChunkLimit: number,
+  options?: RenderAssistantMessageOptions,
 ): Promise<void> {
-  return getDefaultFeishuMessenger().sendRenderedMessage(openId, text, textChunkLimit);
+  return getDefaultFeishuMessenger().sendRenderedMessage(openId, text, textChunkLimit, options);
 }
 
 export async function sendRenderedMessageToTarget(
   target: ConversationTarget,
   text: string,
   textChunkLimit: number,
+  options?: RenderAssistantMessageOptions,
 ): Promise<void> {
-  return getDefaultFeishuMessenger().sendRenderedMessageToTarget(target, text, textChunkLimit);
+  return getDefaultFeishuMessenger().sendRenderedMessageToTarget(target, text, textChunkLimit, options);
 }
 
 export async function sendLocalFileMessage(
@@ -916,6 +952,15 @@ function flattenOutgoingInteractiveElement(element: unknown): string[] {
     }
     case "table":
       return flattenOutgoingInteractiveTable(record);
+    case "collapsible_panel": {
+      const header = asRecord(record?.header);
+      const title = asRecord(header?.title);
+      const titleText = asString(title?.content).replace(/<\/?font[^>]*>/gi, "").trim();
+      const children = Array.isArray(record?.elements)
+        ? record.elements.flatMap((child) => flattenOutgoingInteractiveElement(child))
+        : [];
+      return [titleText, ...children].filter(Boolean);
+    }
     case "img":
       return ["【图片】"];
     case "hr":

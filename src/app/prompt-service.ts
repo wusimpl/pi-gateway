@@ -499,15 +499,20 @@ function isSameModel(
   return current.provider === target.provider && current.id === target.id;
 }
 
+type PromptSessionThinkingLevel = Parameters<
+  NonNullable<Awaited<ReturnType<SessionService["getOrCreateActiveSession"]>>["piSession"]["setThinkingLevel"]>
+>[0];
+
 function applyUserPromptPreferences(
-  session: { setThinkingLevel?: (level: NonNullable<UserState["thinkingLevel"]>) => void },
+  session: { setThinkingLevel?: (level: PromptSessionThinkingLevel) => void },
   userState?: Pick<UserState, "thinkingLevel"> | null,
 ): void {
   if (!userState?.thinkingLevel || typeof session.setThinkingLevel !== "function") {
     return;
   }
 
-  session.setThinkingLevel(userState.thinkingLevel);
+  // 兼容扩展 ThinkingLevel（含 "max"）与标准 SDK 类型定义，运行时由 SDK 内部 clamp 处理
+  session.setThinkingLevel(userState.thinkingLevel as PromptSessionThinkingLevel);
 }
 
 function getVisibleUserText(message: FeishuInboundMessage): string | undefined {

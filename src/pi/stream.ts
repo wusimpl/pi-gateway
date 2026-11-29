@@ -19,7 +19,15 @@ import {
 } from "../feishu/send.js";
 import { STOP_MESSAGE } from "../app/stop.js";
 import { dispatchGeneratedImagesFromText } from "./generated-images.js";
-import { formatToolCallsSection, toolBashDisplay, toolActivityObject, toolActivityError, type ToolCallState } from "./tool-activity.js";
+import {
+  formatToolCallsPanel,
+  formatToolCallsSection,
+  toolBashDisplay,
+  toolActivityObject,
+  toolActivityError,
+  type ToolCallState,
+} from "./tool-activity.js";
+import type { FeishuToolCallsPanel } from "../feishu/render.js";
 
 export interface PromptResult {
   /** 聚合的 assistant 文本 */
@@ -886,6 +894,9 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
       const finalToolsText = showToolCallsInReply
         ? formatToolCallsSection(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
         : "";
+      const finalToolsPanel = showToolCallsInReply
+        ? formatToolCallsPanel(toolCallMap, normalizedToolCallsDisplayMode, normalizedToolCallsVisibleCount)
+        : undefined;
       const finalOutputText = abortedByUser
         ? (streamingMessage ? STOP_MESSAGE : "")
         : finalText || (streamingMessage ? "已完成，但没有生成可展示的正文。" : "");
@@ -919,6 +930,7 @@ export function createPromptRunner(messenger: PromptMessenger): PromptRunner {
             streamingMessage,
             streamingBroken,
             conversationTarget,
+            finalToolsPanel,
           );
         }
       }
@@ -998,10 +1010,11 @@ async function finalizeMessage(
   streamingMessage?: FeishuStreamingMessage | null,
   streamingBroken: boolean = false,
   conversationTarget?: ConversationTarget,
+  toolsPanel?: FeishuToolCallsPanel,
 ): Promise<void> {
   if (streamingMessage && !streamingBroken) {
     try {
-      await streamingMessage.finish(fullText, textChunkLimit, toolsText, preludeText);
+      await streamingMessage.finish(fullText, textChunkLimit, toolsText, preludeText, toolsPanel);
       return;
     } catch (err) {
       logger.error("飞书流式卡片收口失败，回退到最终消息发送", {
@@ -1010,14 +1023,17 @@ async function finalizeMessage(
       });
     }
   }
-  if (!fullText && !toolsText && !preludeText) return;
+  if (!fullText && !toolsText && !preludeText && !toolsPanel) return;
   const target = conversationTarget ?? createP2PTarget(openId);
-  const text = appendDisplayedSections(fullText, preludeText, toolsText);
+  const text = toolsPanel
+    ? appendDisplayedSections(fullText, preludeText, "")
+    : appendDisplayedSections(fullText, preludeText, toolsText);
+  const renderOptions = toolsPanel ? { toolCallsPanel: toolsPanel } : undefined;
   if (conversationTarget && messenger.sendRenderedMessageToTarget) {
-    await messenger.sendRenderedMessageToTarget(target, text, textChunkLimit);
+    await messenger.sendRenderedMessageToTarget(target, text, textChunkLimit, renderOptions);
     return;
   }
-  await messenger.sendRenderedMessage(openId, text, textChunkLimit);
+  await messenger.sendRenderedMessage(openId, text, textChunkLimit, renderOptions);
 }
 
 async function sendCollectedDocPreviewCards(

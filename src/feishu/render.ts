@@ -7,12 +7,55 @@ export interface RenderedFeishuMessage {
   content: Record<string, unknown>;
 }
 
-type CardElement = MarkdownCardElement | TableCardElement;
+export interface FeishuToolCallsPanel {
+  /** 折叠面板标题 */
+  title: string;
+  /** 展开后的 Markdown 明细 */
+  content: string;
+  /** 卡片发送失败或超长回退纯文本时附加的内容 */
+  fallbackText?: string;
+}
+
+export interface RenderAssistantMessageOptions {
+  toolCallsPanel?: FeishuToolCallsPanel;
+}
+
+type CardElement = MarkdownCardElement | TableCardElement | CollapsiblePanelCardElement;
 
 interface MarkdownCardElement {
   tag: "markdown";
   content: string;
   text_align: "left";
+  text_size?: "normal" | "notation";
+}
+
+interface CollapsiblePanelCardElement {
+  tag: "collapsible_panel";
+  expanded: boolean;
+  margin: string;
+  padding: string;
+  vertical_spacing: string;
+  border: {
+    color: string;
+    corner_radius: string;
+  };
+  header: {
+    title: {
+      tag: "markdown";
+      content: string;
+    };
+    vertical_align: "center";
+    padding: string;
+    icon: {
+      tag: "standard_icon";
+      token: string;
+      color: string;
+      size: string;
+    };
+    icon_position: "right";
+    icon_expanded_angle: number;
+  };
+  elements: MarkdownCardElement[];
 }
 
 interface TableCardElement {
@@ -37,24 +80,83 @@ interface TableColumn {
 const MAX_CARD_ELEMENTS = 30;
 const MAX_CARD_CONTENT_CHARS = 12000;
 
+export function buildToolCallsCollapsiblePanel(
+  panel: FeishuToolCallsPanel,
+): CollapsiblePanelCardElement {
+  return {
+    tag: "collapsible_panel",
+    expanded: false,
+    margin: "8px 0px 0px 0px",
+    padding: "8px 8px 8px 8px",
+    vertical_spacing: "8px",
+    border: {
+      color: "grey",
+      corner_radius: "5px",
+    },
+    header: {
+      title: {
+        tag: "markdown",
+        content: `<font color='grey'>${panel.title}</font>`,
+      },
+      vertical_align: "center",
+      padding: "4px 8px 4px 8px",
+      icon: {
+        tag: "standard_icon",
+        token: "down-small-ccm_outlined",
+        color: "grey",
+        size: "16px 16px",
+      },
+      icon_position: "right",
+      icon_expanded_angle: -180,
+    },
+    elements: [
+      {
+        tag: "markdown",
+        content: panel.content,
+        text_align: "left",
+        text_size: "notation",
+      },
+    ],
+  };
+}
+
 export function renderAssistantMessage(
   text: string,
-  textChunkLimit: number
+  textChunkLimit: number,
+  options?: RenderAssistantMessageOptions,
 ): RenderedFeishuMessage[] {
   const normalized = text.replace(/\r\n/g, "\n").trimEnd();
-  if (!normalized) return [];
+  const toolCallsPanel = options?.toolCallsPanel;
+  if (!normalized && !toolCallsPanel) return [];
 
-  const tokens = marked.lexer(normalized, { gfm: true });
-  if (!shouldRenderAsCard(tokens)) {
+  const tokens = normalized ? marked.lexer(normalized, { gfm: true }) : ([] as unknown as TokensList);
+  if (!toolCallsPanel && !shouldRenderAsCard(tokens)) {
     return chunkText(normalized, textChunkLimit).map((chunk) => ({
       msgType: "text",
       content: { text: chunk },
     }));
   }
 
-  const elements = buildCardElements(tokens);
+  const elements = normalized ? buildCardElements(tokens) : [];
+  if (normalized && elements.length === 0) {
+    elements.push({
+      tag: "markdown",
+      content: normalized,
+      text_align: "left",
+    });
+  }
+  if (toolCallsPanel) {
+    elements.push(buildToolCallsCollapsiblePanel(toolCallsPanel));
+  }
+
   if (elements.length === 0 || elements.some((element) => estimateElementSize(element) > MAX_CARD_CONTENT_CHARS)) {
-    return chunkText(normalized, textChunkLimit).map((chunk) => ({
+    const fallbackText = [
+      normalized,
+      toolCallsPanel ? (toolCallsPanel.fallbackText ?? `${toolCallsPanel.title}\n${toolCallsPanel.content}`) : "",
+    ]
+      .filter(Boolean)
+      .join("\n\n");
+    return chunkText(fallbackText, textChunkLimit).map((chunk) => ({
       msgType: "text",
       content: { text: chunk },
     }));

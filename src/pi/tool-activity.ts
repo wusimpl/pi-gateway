@@ -339,13 +339,21 @@ export function toolActivityErrorReason(text: string, toolName: string): string 
   return reason;
 }
 
-export function formatToolCallsSection(
+export interface ToolCallsPanel {
+  /** 折叠态标题（一句话显示总调用次数） */
+  title: string;
+  /** 展开后展示的工具调用明细 Markdown */
+  content: string;
+  /** 回退纯文本时使用的完整段落 */
+  fallbackText: string;
+}
+
+function buildToolCallLines(
   toolCallMap: ReadonlyMap<string, ToolCallState>,
   displayMode: ToolCallsDisplayMode,
   visibleCount: number,
-): string {
-  if (displayMode === "off" || toolCallMap.size === 0) return "";
-  const { visible } = selectToolActivities([...toolCallMap.values()], visibleCount);
+): { lines: string[]; hidden: number } {
+  const { visible, hidden } = selectToolActivities([...toolCallMap.values()], visibleCount);
   const lines: string[] = [];
   for (const call of visible) {
     const marker = { running: "◌", done: "✓", error: "✕", interrupted: "−" }[call.status];
@@ -362,11 +370,39 @@ export function formatToolCallsSection(
       : "";
     lines.push(`${marker} ${label}${detail}${elapsed}`);
     if (call.status === "error" && call.resultSummary) {
-      const summary = toolActivityErrorReason(call.resultSummary, call.toolName);
-      if (summary) lines.push(`  ↳ ${plainText(compact(summary, 240))}`);
+      const errorSummary = toolActivityErrorReason(call.resultSummary, call.toolName);
+      if (errorSummary) lines.push(`  ↳ ${plainText(compact(errorSummary, 240))}`);
     }
   }
+  return { lines, hidden };
+}
+
+export function formatToolCallsSection(
+  toolCallMap: ReadonlyMap<string, ToolCallState>,
+  displayMode: ToolCallsDisplayMode,
+  visibleCount: number,
+): string {
+  if (displayMode === "off" || toolCallMap.size === 0) return "";
+  const { lines } = buildToolCallLines(toolCallMap, displayMode, visibleCount);
   return `---\n\n**工具调用**\n\n${lines.join("\n")}`;
+}
+
+/** 构造飞书卡片 2.0 折叠面板所需的工具调用数据。 */
+export function formatToolCallsPanel(
+  toolCallMap: ReadonlyMap<string, ToolCallState>,
+  displayMode: ToolCallsDisplayMode,
+  visibleCount: number,
+): ToolCallsPanel | undefined {
+  if (displayMode === "off" || toolCallMap.size === 0) return undefined;
+  const { lines, hidden } = buildToolCallLines(toolCallMap, displayMode, visibleCount);
+  const contentLines = hidden > 0
+    ? [`<font color='grey'>已省略更早的 ${hidden} 次调用</font>`, ...lines]
+    : lines;
+  return {
+    title: `共调用 ${toolCallMap.size} 次工具`,
+    content: contentLines.join("\n"),
+    fallbackText: `---\n\n**工具调用（共 ${toolCallMap.size} 次）**\n\n${lines.join("\n")}`,
+  };
 }
 
 function formatRunningElapsed(elapsedMs: number): string {
