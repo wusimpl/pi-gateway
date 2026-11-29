@@ -352,6 +352,7 @@ function buildToolCallLines(
   toolCallMap: ReadonlyMap<string, ToolCallState>,
   displayMode: ToolCallsDisplayMode,
   visibleCount: number,
+  highlightErrors: boolean = false,
 ): { lines: string[]; hidden: number } {
   const { visible, hidden } = selectToolActivities([...toolCallMap.values()], visibleCount);
   const lines: string[] = [];
@@ -368,10 +369,15 @@ function buildToolCallLines(
     const elapsed = call.status === "running" && call.startedAt !== undefined
       ? formatRunningElapsed(Date.now() - call.startedAt)
       : "";
-    lines.push(`${marker} ${label}${detail}${elapsed}`);
-    if (call.status === "error" && call.resultSummary) {
+    const mainLine = `${marker} ${label}${detail}${elapsed}`;
+    const isError = call.status === "error";
+    lines.push(highlightErrors && isError ? `<font color='red'>${mainLine}</font>` : mainLine);
+    if (isError && call.resultSummary) {
       const errorSummary = toolActivityErrorReason(call.resultSummary, call.toolName);
-      if (errorSummary) lines.push(`  ↳ ${plainText(compact(errorSummary, 240))}`);
+      if (errorSummary) {
+        const errorLine = `  ↳ ${plainText(compact(errorSummary, 240))}`;
+        lines.push(highlightErrors ? `<font color='red'>${errorLine}</font>` : errorLine);
+      }
     }
   }
   return { lines, hidden };
@@ -383,7 +389,7 @@ export function formatToolCallsSection(
   visibleCount: number,
 ): string {
   if (displayMode === "off" || toolCallMap.size === 0) return "";
-  const { lines } = buildToolCallLines(toolCallMap, displayMode, visibleCount);
+  const { lines } = buildToolCallLines(toolCallMap, displayMode, visibleCount, true);
   return `---\n\n**工具调用**\n\n${lines.join("\n")}`;
 }
 
@@ -394,14 +400,15 @@ export function formatToolCallsPanel(
   visibleCount: number,
 ): ToolCallsPanel | undefined {
   if (displayMode === "off" || toolCallMap.size === 0) return undefined;
-  const { lines, hidden } = buildToolCallLines(toolCallMap, displayMode, visibleCount);
+  const { lines, hidden } = buildToolCallLines(toolCallMap, displayMode, visibleCount, true);
+  const { lines: plainLines } = buildToolCallLines(toolCallMap, displayMode, visibleCount, false);
   const contentLines = hidden > 0
     ? [`<font color='grey'>已省略更早的 ${hidden} 次调用</font>`, ...lines]
     : lines;
   return {
     title: `共调用 ${toolCallMap.size} 次工具`,
     content: contentLines.join("\n"),
-    fallbackText: `---\n\n**工具调用（共 ${toolCallMap.size} 次）**\n\n${lines.join("\n")}`,
+    fallbackText: `---\n\n**工具调用（共 ${toolCallMap.size} 次）**\n\n${plainLines.join("\n")}`,
   };
 }
 

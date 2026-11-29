@@ -636,11 +636,13 @@ export function createFeishuMessenger(
         ): Promise<void> {
           const bodyWithPrelude = appendDisplayedSections(finalBodyText, finalPreludeText, "");
           const finalText = appendDisplayedSections(finalBodyText, finalPreludeText, toolsText);
+          const quotedToolsText = toolsPanel?.fallbackText ?? toolsText.replace(/<\/?font[^>]*>/gi, "");
+          const quotedText = appendDisplayedSections(finalBodyText, finalPreludeText, quotedToolsText);
           await cacheQuotedMessage(
             quotedMessageStore,
             messageId,
             "interactive",
-            finalText.trim(),
+            quotedText.trim(),
           );
 
           const summaryText = buildStreamingSummary(finalBodyText || finalPreludeText || toolsText);
